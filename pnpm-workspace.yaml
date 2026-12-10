@@ -1,0 +1,16 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Install native binaries (esbuild, rollup, lightningcss) for macOS as well as Linux,
+# so the same node_modules works on a Mac and in Linux containers/CI.
+supportedArchitectures:
+  os: [current, darwin, linux]
+  cpu: [current, arm64, x64]
+
+# Dependencies allowed to run install scripts.
+allowBuilds:
+  esbuild: true
+
+minimumReleaseAgeExclude:
+  - "@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.341"
