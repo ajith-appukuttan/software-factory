@@ -1,0 +1,47 @@
+name: sandbox
+# Builds the sandbox, relay and egress images and tests them for real:
+# the agent running in a hardened container, network isolation, and the egress allowlist.
+on:
+  pull_request:
+    paths: ["sandbox/**", "apps/server/src/sandbox/**", "apps/server/src/relay/**", "packages/**", "docker-compose.yml", ".github/workflows/sandbox.yml", "pnpm-lock.yaml"]
+  push:
+    branches: [main]
+    paths: ["sandbox/**", "apps/server/src/sandbox/**", "apps/server/src/relay/**", "packages/**", "docker-compose.yml", ".github/workflows/sandbox.yml", "pnpm-lock.yaml"]
+  workflow_dispatch:
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build images
+        run: |
+          docker build -f sandbox/Dockerfile -t software-factory-sandbox:latest .
+          docker build -f sandbox/relay/Dockerfile -t software-factory-relay:latest .
+          docker build -t software-factory-egress:latest sandbox/egress-proxy
+          docker images | grep software-factory
+
+      - name: Container and network tests
+        env:
+          SF_DOCKER_TEST_IMAGE: software-factory-sandbox:latest
+        run: pnpm --filter @sf/server exec vitest run src/sandbox
+
+      - name: Egress allowlist
+        run: sandbox/test/egress-check.sh
+
+      - name: Compose config is valid
+        env:
+          ANTHROPIC_API_KEY: dummy
+          RELAY_SECRET: dummy-secret-for-config-validation-only
+        run: docker compose config --quiet
