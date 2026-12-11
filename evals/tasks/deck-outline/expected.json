@@ -1,0 +1,8 @@
+{
+  "min_slides": 6,
+  "max_slides": 8,
+  "must_mention": [
+    "Fernway",
+    "2.5"
+  ]
+}

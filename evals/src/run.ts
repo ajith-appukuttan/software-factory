@@ -1,0 +1,97 @@
+/**
+ * Runs the eval suite.
+ *
+ *   pnpm eval                          all tasks, once
+ *   pnpm eval --filter csv-chart,docs  by id or tag
+ *   pnpm eval --repeat 3               each task 3 times (agents vary)
+ *   pnpm eval --dry-run                check the checks against golden outputs; no model calls
+ *
+ * Options: --concurrency N (default 2), --model ID, --no-rubric, --keep, --min-pass-rate 0.5
+ * Results go to evals/results/<timestamp>.json.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { printSummary, table } from "./report";
+import { runTask } from "./runTask";
+import { loadTasks, TASKS_DIR } from "./tasks";
+import type { RunFile, TaskResult } from "./types";
+import { validateTask } from "./validate";
+
+const { values: args } = parseArgs({
+  options: {
+    filter: { type: "string" },
+    repeat: { type: "string", default: "1" },
+    concurrency: { type: "string", default: "2" },
+    model: { type: "string" },
+    "dry-run": { type: "boolean", default: false },
+    "no-rubric": { type: "boolean", default: false },
+    keep: { type: "boolean", default: false },
+    "min-pass-rate": { type: "string" },
+  },
+});
+
+const EVALS_DIR = path.dirname(TASKS_DIR);
+const tasks = await loadTasks(args.filter?.split(",").map((s) => s.trim()).filter(Boolean));
+if (tasks.length === 0) {
+  console.error("No tasks match.");
+  process.exit(1);
+}
+
+if (args["dry-run"]) {
+  const vs = await Promise.all(tasks.map(validateTask));
+  console.log(table([["task", "checks", "result"], ...vs.map((v) => [v.id, String(v.golden.length), v.ok ? "ok" : v.problems.join("; ")])]));
+  const bad = vs.filter((v) => !v.ok).length;
+  console.log(`\n${vs.length - bad}/${vs.length} tasks valid`);
+  process.exit(bad ? 1 : 0);
+}
+
+if (!process.env.ANTHROPIC_API_KEY) {
+  console.error("ANTHROPIC_API_KEY is not set. Add it to .env, or use --dry-run.");
+  process.exit(1);
+}
+
+const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+const runDir = path.resolve(EVALS_DIR, "../tmp/evals", stamp);
+const repeat = Math.max(1, Number(args.repeat));
+const jobs = tasks.flatMap((t) => Array.from({ length: repeat }, (_, i) => ({ task: t, repeat: i + 1 })));
+const model = args.model ?? process.env.MODEL_MAIN ?? "(sdk default)";
+
+console.log(`Running ${jobs.length} job(s) from ${tasks.length} task(s) with ${model}…\n`);
+const results: TaskResult[] = [];
+let next = 0;
+async function worker() {
+  while (next < jobs.length) {
+    const { task, repeat: r } = jobs[next++]!;
+    const res = await runTask(task, {
+      runDir, repeat: repeat > 1 ? r : 1, model: args.model, rubric: !args["no-rubric"], keep: args.keep,
+    });
+    results.push(res);
+    const mark = res.pass ? "✓" : res.status === "ok" ? "✗" : `✗ ${res.status}`;
+    console.log(`${mark} ${task.id}${repeat > 1 ? ` #${r}` : ""} (${(res.ms / 1000).toFixed(0)}s)${res.workspace && !res.pass ? `  → ${res.workspace}` : ""}`);
+  }
+}
+await Promise.all(Array.from({ length: Math.max(1, Number(args.concurrency)) }, worker));
+results.sort((a, b) => a.id.localeCompare(b.id) || a.repeat - b.repeat);
+
+console.log(`\n${printSummary(results)}`);
+
+const file: RunFile = { startedAt: new Date().toISOString(), gitSha: gitSha(), model, results };
+await mkdir(path.join(EVALS_DIR, "results"), { recursive: true });
+const out = path.join(EVALS_DIR, "results", `${stamp}.json`);
+await writeFile(out, JSON.stringify(file, null, 2));
+console.log(`Results: ${path.relative(process.cwd(), out)}`);
+
+if (args["min-pass-rate"] !== undefined) {
+  const rate = results.filter((r) => r.pass).length / results.length;
+  if (rate < Number(args["min-pass-rate"])) process.exit(1);
+}
+
+function gitSha(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: EVALS_DIR }).toString().trim();
+  } catch {
+    return "unknown";
+  }
+}

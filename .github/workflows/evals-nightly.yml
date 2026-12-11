@@ -1,0 +1,53 @@
+name: evals-nightly
+# Runs the full eval suite against the real model. Costs money, so not on every PR:
+# nightly on main, on demand, and on PRs labelled "run-evals".
+on:
+  schedule:
+    - cron: "17 7 * * *" # 07:17 UTC daily
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: "Task ids or tags (comma-separated); empty for all"
+        required: false
+      repeat:
+        description: "Runs per task"
+        required: false
+        default: "1"
+  pull_request:
+    types: [labeled, synchronize]
+
+jobs:
+  evals:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-evals')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      MODEL_MAIN: ${{ vars.MODEL_MAIN }}
+      EVAL_GRADER_MODEL: ${{ vars.EVAL_GRADER_MODEL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Tools the agent uses to build and check documents (until the sandbox image exists, Stage 03).
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-core libreoffice-writer libreoffice-calc libreoffice-impress poppler-utils
+          pip install openpyxl python-docx python-pptx pypdf pdfplumber reportlab matplotlib pandas
+      - name: Run evals
+        run: >
+          pnpm --filter @sf/evals eval
+          ${{ inputs.filter && format('--filter {0}', inputs.filter) || '' }}
+          --repeat ${{ inputs.repeat || '1' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results-${{ github.run_id }}
+          path: |
+            evals/results/*.json
+            tmp/evals/
+          retention-days: 30

@@ -1,0 +1,16 @@
+{
+  "sections": [
+    "Overview",
+    "Details",
+    "FAQ"
+  ],
+  "facts": [
+    "200 Harbor Street",
+    "April 6"
+  ],
+  "followup_word": "parking",
+  "unchanged_sections": [
+    "Overview",
+    "Details"
+  ]
+}

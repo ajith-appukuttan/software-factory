@@ -11,8 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.341",
     "@fastify/cors": "^11.4.3",
+    "@sf/agent": "workspace:*",
     "@sf/shared": "workspace:*",
     "fastify": "^5.12.8",
     "zod": "^4.6.7"

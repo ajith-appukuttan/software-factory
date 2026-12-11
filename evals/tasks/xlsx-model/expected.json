@@ -1,0 +1,9 @@
+{
+  "months": 12,
+  "min_formula_cells": 36,
+  "price": 49,
+  "units_m1": 1200,
+  "growth": 0.06,
+  "cogs": 0.38,
+  "fixed": 35000
+}

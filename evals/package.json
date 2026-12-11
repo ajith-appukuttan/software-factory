@@ -1,0 +1,27 @@
+{
+  "name": "@sf/evals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eval": "tsx --env-file-if-exists=../.env src/run.ts",
+    "eval:dry": "tsx src/run.ts --dry-run",
+    "eval:compare": "tsx src/compare.ts",
+    "fixtures": "python3 scripts/make_fixtures.py",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.19.0",
+    "@sf/agent": "workspace:*",
+    "@sf/shared": "workspace:*",
+    "csv-parse": "^7.0.3",
+    "jszip": "^3.10.2",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "facts": [
+    "240,000",
+    "March 3",
+    "Paylane"
+  ],
+  "required_sections": [
+    "risk",
+    "next step"
+  ],
+  "min_h2": 3
+}

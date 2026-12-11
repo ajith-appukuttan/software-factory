@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { loadTasks, parseTaskFile } from "./tasks";
+import { validateTask } from "./validate";
+
+describe("parseTaskFile", () => {
+  it("reads frontmatter and splits turns", () => {
+    const t = parseTaskFile("x", "/d", "---\nid: x\ntimeout_s: 30\ntags: [a, b]\n---\nFirst.\n---turn---\nSecond.\n");
+    expect(t).toMatchObject({ id: "x", timeoutS: 30, tags: ["a", "b"], prompts: ["First.", "Second."] });
+  });
+  it("rejects a mismatched id and a missing prompt", () => {
+    expect(() => parseTaskFile("x", "/d", "---\nid: y\n---\nHi")).toThrow(/doesn't match/);
+    expect(() => parseTaskFile("x", "/d", "---\nid: x\n---\n\n")).toThrow(/empty prompt/);
+    expect(() => parseTaskFile("x", "/d", "no frontmatter")).toThrow(/frontmatter/);
+  });
+});
+
+describe("eval tasks", async () => {
+  const tasks = await loadTasks();
+
+  it("has the ten starter tasks", () => {
+    expect(tasks.map((t) => t.id)).toEqual([
+      "csv-chart", "data-cleanup", "deck-outline", "docx-report", "file-rename",
+      "follow-up-edit", "multi-step-plan", "pdf-extract", "research-summary", "xlsx-model",
+    ]);
+  });
+
+  it("filters by id and tag", async () => {
+    expect((await loadTasks(["pdf-extract"])).map((t) => t.id)).toEqual(["pdf-extract"]);
+    expect((await loadTasks(["multi-turn"])).map((t) => t.id)).toEqual(["follow-up-edit"]);
+  });
+
+  // The same validation as `pnpm eval:dry`: each check passes on golden outputs and fails on none.
+  for (const task of tasks) {
+    it(`${task.id}: check passes on golden outputs and fails on empty`, async () => {
+      const v = await validateTask(task);
+      expect(v.problems).toEqual([]);
+    });
+  }
+});

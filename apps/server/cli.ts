@@ -7,9 +7,7 @@
  * Use a throwaway VM or dev container.
  */
 import path from "node:path";
-import { runAgent } from "./src/agent/runtime";
-import { spikePolicy } from "./src/agent/spikePolicy";
-import { ensureWorkspace } from "./src/agent/workspace";
+import { ensureWorkspace, runAgent, spikePolicy } from "@sf/agent";
 
 const prompt = process.argv.slice(2).join(" ").trim();
 if (!prompt) {

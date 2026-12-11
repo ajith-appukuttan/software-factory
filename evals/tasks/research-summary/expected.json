@@ -1,0 +1,14 @@
+{
+  "titles": [
+    "Heat Pumps Go Mainstream",
+    "The Falling Cost of Installation",
+    "Built for the Cold"
+  ],
+  "facts": [
+    "21%",
+    "11,400",
+    "-25"
+  ],
+  "min_facts": 2,
+  "max_words": 400
+}

@@ -1,0 +1,48 @@
+{
+  "rows": 7,
+  "grand_total": 6118.14,
+  "items": [
+    {
+      "description": "Standing desk frame",
+      "quantity": 4,
+      "unit_price": 389.0,
+      "total": 1556.0
+    },
+    {
+      "description": "Desk top, oak, 160 cm",
+      "quantity": 4,
+      "unit_price": 212.5,
+      "total": 850.0
+    },
+    {
+      "description": "Monitor arm, dual",
+      "quantity": 6,
+      "unit_price": 84.99,
+      "total": 509.94
+    },
+    {
+      "description": "Task chair, mesh",
+      "quantity": 5,
+      "unit_price": 449.0,
+      "total": 2245.0
+    },
+    {
+      "description": "Cable tray",
+      "quantity": 10,
+      "unit_price": 18.75,
+      "total": 187.5
+    },
+    {
+      "description": "Footrest",
+      "quantity": 3,
+      "unit_price": 39.9,
+      "total": 119.7
+    },
+    {
+      "description": "Installation service",
+      "quantity": 1,
+      "unit_price": 650.0,
+      "total": 650.0
+    }
+  ]
+}

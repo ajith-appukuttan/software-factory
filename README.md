@@ -12,14 +12,17 @@ in a sandbox, asks before risky steps, and hands back finished files.
 |---|---|
 | 00 Repo and tooling | ✅ Done |
 | 01 Agent loop CLI spike | ✅ Code and unit tests done; needs a live run with an API key |
-| 02 Eval harness | Next |
+| 02 Eval harness | ✅ 10 tasks with checks validated against golden outputs; needs a live baseline run |
+| 03 Sandbox | Next |
 
 ## Layout
 
 ```
 apps/web         React app (Vite, TypeScript, Tailwind, TanStack Query)
-apps/server      Fastify API and the agent runtime (Claude Agent SDK)
-packages/shared  Zod schemas and types shared by both
+apps/server      Fastify API
+packages/agent   Agent runtime (Claude Agent SDK), shared by the server, CLI and evals
+packages/shared  Zod schemas and types shared by everything
+evals/           Eval tasks, checks and runner (see evals/README.md)
 docs/            Architecture and one file per build stage
 ```
 
@@ -44,6 +47,15 @@ pnpm --filter @sf/server cli "Analyse uploads/some.csv and save a bar chart to o
 
 > ⚠️ Until the sandbox (Stage 03) exists, the agent's shell commands run on your machine. File writes outside
 > `tmp/workspace` are refused, but shell commands are not contained. Use a throwaway VM or dev container.
+
+## Evals
+
+```bash
+pnpm --filter @sf/evals eval:dry   # validate checks, no model calls
+pnpm --filter @sf/evals eval       # run the suite against the model (needs ANTHROPIC_API_KEY)
+```
+
+See [evals/README.md](evals/README.md).
 
 ## Checks
 

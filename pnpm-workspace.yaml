@@ -1,6 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - "evals"
 
 # Install native binaries (esbuild, rollup, lightningcss) for macOS as well as Linux,
 # so the same node_modules works on a Mac and in Linux containers/CI.

@@ -1,0 +1,94 @@
+import { cp, mkdir, rm } from "node:fs/promises";
+import path from "node:path";
+import { ensureWorkspace, runAgent, spikePolicy, type RunAgentOptions } from "@sf/agent";
+import type { AgentEvent } from "@sf/shared";
+import { grade } from "./grade";
+import type { TaskDef, TaskResult } from "./types";
+
+export type AgentRunner = (opts: RunAgentOptions) => AsyncIterable<AgentEvent>;
+
+export interface RunTaskOptions {
+  /** Parent folder for this run's workspaces. */
+  runDir: string;
+  repeat?: number;
+  model?: string;
+  rubric?: boolean;
+  /** Keep the workspace after grading (it's always kept on failure). */
+  keep?: boolean;
+  /** Swappable for tests. Defaults to the real agent. */
+  agent?: AgentRunner;
+}
+
+/** Runs one task in a fresh workspace: copy inputs, run each turn, snapshot outputs, grade. */
+export async function runTask(task: TaskDef, opts: RunTaskOptions): Promise<TaskResult> {
+  const repeat = opts.repeat ?? 1;
+  const root = path.join(opts.runDir, repeat > 1 ? `${task.id}-r${repeat}` : task.id);
+  const ws = await ensureWorkspace(path.join(root, "workspace"));
+  const snapshots = path.join(root, "snapshots");
+  await cp(path.join(task.dir, "inputs"), path.join(ws, "uploads"), { recursive: true }).catch(() => {});
+
+  const agent = opts.agent ?? runAgent;
+  const result: TaskResult = {
+    id: task.id, repeat, status: "ok", pass: false, checks: [], ms: 0, toolCalls: 0,
+    inputTokens: 0, outputTokens: 0, costUsd: 0, workspace: root,
+  };
+
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), task.timeoutS * 1000);
+  const t0 = Date.now();
+  let sdkSession: string | undefined;
+
+  try {
+    for (const [i, prompt] of task.prompts.entries()) {
+      for await (const ev of agent({
+        prompt,
+        cwd: ws,
+        workspaceLabel: ws,
+        canUseTool: spikePolicy(ws),
+        model: opts.model,
+        resume: sdkSession,
+        signal: abort.signal,
+        onSession: (id) => (sdkSession = id),
+      })) {
+        if (ev.type === "tool_call") result.toolCalls++;
+        if (ev.type === "usage") {
+          result.inputTokens += ev.inputTokens;
+          result.outputTokens += ev.outputTokens;
+          result.costUsd += ev.costUsd ?? 0;
+        }
+        if (ev.type === "status" && ev.state === "error") throw new Error(ev.error ?? "agent error");
+      }
+      if (abort.signal.aborted) throw new TimeoutError();
+      const snap = path.join(snapshots, `turn-${i + 1}`);
+      await mkdir(snap, { recursive: true });
+      await cp(path.join(ws, "outputs"), snap, { recursive: true });
+    }
+  } catch (err) {
+    result.status = err instanceof TimeoutError || abort.signal.aborted ? "timeout" : "error";
+    result.error = err instanceof Error ? err.message : String(err);
+  } finally {
+    clearTimeout(timer);
+    result.ms = Date.now() - t0;
+  }
+
+  if (result.status === "ok") {
+    result.checks = await grade(task, {
+      outputsDir: path.join(ws, "outputs"),
+      uploadsDir: path.join(ws, "uploads"),
+      snapshotDir: (n) => path.join(snapshots, `turn-${n}`),
+      rubric: opts.rubric,
+    });
+    result.pass = result.checks.every((c) => c.pass);
+  }
+  if (result.pass && !opts.keep) {
+    await rm(root, { recursive: true, force: true });
+    delete result.workspace;
+  }
+  return result;
+}
+
+export class TimeoutError extends Error {
+  constructor() {
+    super("timed out");
+  }
+}
