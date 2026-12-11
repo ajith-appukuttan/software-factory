@@ -13,14 +13,16 @@ in a sandbox, asks before risky steps, and hands back finished files.
 | 00 Repo and tooling | ✅ Done |
 | 01 Agent loop CLI spike | ✅ Code and unit tests done; needs a live run with an API key |
 | 02 Eval harness | ✅ 10 tasks with checks validated against golden outputs; needs a live baseline run |
-| 03 Sandbox | Next |
+| 03 Sandbox | ✅ Runner, relay, process and Docker drivers, images; container and network tests pass locally, image builds run in CI |
+| 04 Server API and event streaming | Next |
 
 ## Layout
 
 ```
 apps/web         React app (Vite, TypeScript, Tailwind, TanStack Query)
 apps/server      Fastify API
-packages/agent   Agent runtime (Claude Agent SDK), shared by the server, CLI and evals
+packages/agent   Agent runtime (Claude Agent SDK), shared by the server, CLI, runner and evals
+sandbox/         Runner that runs inside each sandbox, Dockerfiles, egress proxy (see sandbox/README.md)
 packages/shared  Zod schemas and types shared by everything
 evals/           Eval tasks, checks and runner (see evals/README.md)
 docs/            Architecture and one file per build stage
@@ -45,8 +47,12 @@ mkdir -p tmp/workspace/uploads && cp ~/some.csv tmp/workspace/uploads/
 pnpm --filter @sf/server cli "Analyse uploads/some.csv and save a bar chart to outputs/chart.png"
 ```
 
-> ⚠️ Until the sandbox (Stage 03) exists, the agent's shell commands run on your machine. File writes outside
-> `tmp/workspace` are refused, but shell commands are not contained. Use a throwaway VM or dev container.
+Add `--sandbox` to run it the way the server will: through the relay and a sandbox driver. With the default
+`SANDBOX_DRIVER=process` there's still no isolation; `SANDBOX_DRIVER=docker` runs it in a hardened container
+(see [sandbox/README.md](sandbox/README.md)).
+
+> ⚠️ Without `SANDBOX_DRIVER=docker`, the agent's shell commands run on your machine. Use a throwaway VM or
+> dev container for anything you don't trust.
 
 ## Evals
 

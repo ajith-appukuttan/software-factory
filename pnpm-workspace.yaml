@@ -2,6 +2,7 @@ packages:
   - "apps/*"
   - "packages/*"
   - "evals"
+  - "sandbox/runner"
 
 # Install native binaries (esbuild, rollup, lightningcss) for macOS as well as Linux,
 # so the same node_modules works on a Mac and in Linux containers/CI.
@@ -12,6 +13,10 @@ supportedArchitectures:
 # Dependencies allowed to run install scripts.
 allowBuilds:
   esbuild: true
+  # Optional native speed-ups pulled in by the Docker client (dockerode); not needed.
+  cpu-features: false
+  ssh2: false
+  protobufjs: false
 
 minimumReleaseAgeExclude:
   - "@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.341"

@@ -1,0 +1,41 @@
+# Sandbox infrastructure for SANDBOX_DRIVER=docker.
+#
+#   docker compose build
+#   docker compose up -d relay egress
+#   SANDBOX_DRIVER=docker RELAY_SECRET=... pnpm dev
+#
+# Sandboxes join sf-sandbox-net, which has no route out: only the relay (for the model)
+# and the egress proxy (for package installs) are reachable.
+
+services:
+  relay:
+    build: { context: ., dockerfile: sandbox/relay/Dockerfile }
+    image: software-factory-relay:latest
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY}
+      RELAY_SECRET: ${RELAY_SECRET:?set RELAY_SECRET (32+ random characters)}
+      RELAY_UPSTREAM: ${RELAY_UPSTREAM:-https://api.anthropic.com}
+    networks:
+      sandbox: { aliases: [relay] }
+      outside: {}
+    restart: unless-stopped
+
+  egress:
+    build: sandbox/egress-proxy
+    image: software-factory-egress:latest
+    networks:
+      sandbox: { aliases: [egress] }
+      outside: {}
+    restart: unless-stopped
+
+  # Built here so `docker compose build` makes every image; started per session by the API server.
+  sandbox:
+    build: { context: ., dockerfile: sandbox/Dockerfile }
+    image: software-factory-sandbox:latest
+    profiles: [build-only]
+
+networks:
+  sandbox:
+    name: sf-sandbox-net
+    internal: true
+  outside: {}

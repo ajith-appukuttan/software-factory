@@ -1,35 +1,38 @@
 /**
- * Stage 01 spike: run the agent from the terminal.
+ * Run the agent from the terminal.
  *
- *   pnpm --filter @sf/server cli "Analyse uploads/sales.csv and save a chart to outputs/chart.png"
+ *   pnpm --filter @sf/server cli "Analyse uploads/sales.csv and chart it"
+ *   pnpm --filter @sf/server cli --sandbox --uploads ./data "…"   # through the sandbox stack
  *
- * WARNING: until Stage 03 adds the sandbox, Bash runs on this machine.
- * Use a throwaway VM or dev container.
+ * Without --sandbox (Stage 01 spike), the agent runs in this process and its shell commands run
+ * on this machine. With --sandbox, it runs through the relay and a sandbox driver
+ * (SANDBOX_DRIVER=process|docker, see src/sandbox/stack.ts); outputs are copied to ./tmp/cli-outputs/.
  */
 import path from "node:path";
+import { parseArgs } from "node:util";
 import { ensureWorkspace, runAgent, spikePolicy } from "@sf/agent";
+import type { AgentEvent } from "@sf/shared";
+import { createSandboxStack } from "./src/sandbox";
 
-const prompt = process.argv.slice(2).join(" ").trim();
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { sandbox: { type: "boolean", default: false }, uploads: { type: "string" } },
+});
+const prompt = positionals.join(" ").trim();
 if (!prompt) {
-  console.error('usage: pnpm --filter @sf/server cli "<task>"');
+  console.error('usage: pnpm --filter @sf/server cli [--sandbox] [--uploads <dir>] "<task>"');
   process.exit(1);
 }
-if (!process.env.ANTHROPIC_API_KEY) {
+if (!process.env.ANTHROPIC_API_KEY && process.env.SANDBOX_DRIVER !== "docker") {
   console.error("ANTHROPIC_API_KEY is not set. Copy .env.example to .env and fill it in.");
   process.exit(1);
 }
 
-const ws = await ensureWorkspace(process.env.SPIKE_WORKSPACE ?? path.resolve(import.meta.dirname, "../../tmp/workspace"));
-console.log(`\x1b[2mworkspace: ${ws}\x1b[0m`);
-
 const c = { dim: "\x1b[2m", cyan: "\x1b[36m", green: "\x1b[32m", red: "\x1b[31m", reset: "\x1b[0m" };
 const short = (s: string, n = 200) => (s.length > n ? `${s.slice(0, n)}…` : s);
-
-const ac = new AbortController();
-process.on("SIGINT", () => ac.abort());
-
 let exitCode = 0;
-for await (const ev of runAgent({ prompt, cwd: ws, canUseTool: spikePolicy(ws), signal: ac.signal })) {
+
+function print(ev: AgentEvent) {
   switch (ev.type) {
     case "assistant_text":
       console.log(ev.delta);
@@ -49,4 +52,38 @@ for await (const ev of runAgent({ prompt, cwd: ws, canUseTool: spikePolicy(ws), 
       break;
   }
 }
+
+const repoRoot = path.resolve(import.meta.dirname, "../..");
+
+if (!values.sandbox) {
+  const ws = await ensureWorkspace(process.env.SPIKE_WORKSPACE ?? path.join(repoRoot, "tmp/workspace"));
+  console.log(`${c.dim}workspace: ${ws} (not sandboxed)${c.reset}`);
+  const ac = new AbortController();
+  process.on("SIGINT", () => ac.abort());
+  for await (const ev of runAgent({ prompt, cwd: ws, canUseTool: spikePolicy(ws), signal: ac.signal })) print(ev);
+  process.exit(exitCode);
+}
+
+// --sandbox: the same path the API server will use.
+const stack = await createSandboxStack(process.env, { log: (m) => console.error(`${c.dim}${m}${c.reset}`) });
+const sessionId = `cli-${Date.now().toString(36)}`;
+const sb = await stack.manager.get(sessionId);
+if (values.uploads) await sb.putFiles(path.resolve(values.uploads), "uploads");
+process.on("SIGINT", () => sb.conn.send({ t: "stop" }));
+
+sb.conn.send({ t: "start", prompt, config: { model: process.env.MODEL_MAIN || undefined } });
+for await (const m of sb.conn.messages()) {
+  if (m.t === "event") print(m.event);
+  // Inside a sandbox the agent's tools are contained, so the CLI allows them (Stage 06 adds the real policy).
+  if (m.t === "permission_request") sb.conn.send({ t: "permission_result", reqId: m.reqId, allow: true });
+  if (m.t === "exit") {
+    if (m.reason === "error") exitCode = 1;
+    break;
+  }
+}
+const out = path.join(repoRoot, "tmp/cli-outputs", sessionId);
+await sb.getFiles("outputs", out);
+console.log(`${c.dim}outputs copied to ${out}${c.reset}`);
+await stack.manager.destroy(sessionId);
+await stack.close();
 process.exit(exitCode);

@@ -1,0 +1,21 @@
+{
+  "name": "@sf/runner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Runs the agent inside a sandbox container and talks to the API server over stdin/stdout.",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sf/agent": "workspace:*",
+    "@sf/shared": "workspace:*",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "vitest": "^5.1.2"
+  }
+}

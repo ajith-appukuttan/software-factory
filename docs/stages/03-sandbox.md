@@ -237,6 +237,23 @@ networks:
 - **gVisor incompatibilities** (Chromium, LibreOffice): test both under `runsc` early; fall back to Kata or Firecracker if needed.
 - **Disk growth:** a per-volume size limit (XFS quotas or a periodic `du` check) and cleanup of deleted sessions.
 
+## As built
+
+What changed from the plan above while building it:
+
+- **Relay tokens.** In process mode the relay runs inside the API server with in-memory tokens. In Docker mode
+  the relay is its own container (`docker-compose.yml`), so tokens are HMAC-signed with `RELAY_SECRET` and
+  expire after 12 hours; the relay verifies them without calling the API server.
+- **Runner location.** `sandbox/runner` (package `@sf/runner`). The agent runtime moved to `packages/agent` in
+  Stage 02. The image installs the runner with `pnpm deploy` and runs it with tsx (loaded by absolute path).
+- **Process driver.** A no-isolation driver with the same protocol and relay, for development and fast tests.
+- **Workspace folders.** The runner creates `uploads/`, `outputs/` and `scratch/` on start, because a new volume
+  is empty.
+- **Relay paths.** Only `POST /v1/messages` (with query strings such as `?beta=true`) and `/count_tokens`.
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` stops the SDK's other traffic.
+- **Tests.** The end-to-end tests run the real runner and SDK against a fake model API (`src/test/fakeModel.ts`),
+  so they need no key. Container and network tests run against any image given in `SF_DOCKER_TEST_IMAGE`.
+
 ## Next
 
 [Stage 04: Server API and event streaming](./04-server-api-and-event-streaming.md)

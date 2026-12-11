@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+.git
+.turbo
+tmp
+data
+evals/results
+evals/tasks/*/golden
+coverage
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
