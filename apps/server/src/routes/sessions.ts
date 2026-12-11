@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import {
-  AnswerReq, CreateSessionReq, ListEventsQuery, RenameSessionReq, SendMessageReq,
+  AnswerReq, ApprovalReq, CreateSessionReq, ListEventsQuery, RenameSessionReq, SendMessageReq,
   type ListEventsRes, type ListSessionsRes, type SessionDetail, type SessionSummary,
 } from "@sf/shared";
 import type { EventBus } from "../events/bus";
@@ -45,6 +45,11 @@ export function sessionRoutes(app: FastifyInstance, deps: { sessions: SessionSer
   app.post<P>("/sessions/:id/stop", async (req, reply) => {
     await sessions.stop(req.userId, req.params.id);
     return reply.code(202).send({ ok: true });
+  });
+
+  app.post<{ Params: { id: string; approvalId: string } }>("/sessions/:id/approvals/:approvalId", async (req, reply) => {
+    await sessions.approve(req.userId, req.params.id, req.params.approvalId, parse(ApprovalReq, req.body).allow);
+    return reply.code(204).send();
   });
 
   app.post<{ Params: { id: string; questionId: string } }>("/sessions/:id/answers/:questionId", async (req, reply) => {

@@ -40,6 +40,7 @@ export const api = {
   events: (id: string, after = 0) => call(ListEventsRes, "GET", `/sessions/${id}/events?after=${after}`),
   send: (id: string, body: SendMessageReq) => callVoid("POST", `/sessions/${id}/messages`, body),
   stop: (id: string) => callVoid("POST", `/sessions/${id}/stop`),
+  approve: (id: string, approvalId: string, allow: boolean) => callVoid("POST", `/sessions/${id}/approvals/${approvalId}`, { allow }),
   answer: (id: string, questionId: string, body: AnswerReq) => callVoid("POST", `/sessions/${id}/answers/${questionId}`, body),
 };
 

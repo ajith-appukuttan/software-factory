@@ -31,5 +31,14 @@ export function toolLabel(name: string, input: unknown): { verb: string; target?
   }
 }
 
+/** Present-tense verb for a step that hasn't finished (or is waiting for approval). */
+export function activeVerb(verb: string): string {
+  const map: Record<string, string> = { Read: "Reading", Wrote: "Writing", Edited: "Editing", Ran: "Running", "Looked for files": "Looking for files", "Searched for": "Searching for", "Searched the web for": "Searching the web for" };
+  return map[verb] ?? verb;
+}
+
+/** True when a tool result is a permission refusal: the step never ran. */
+export const wasBlocked = (summary: string) => /^(Declined|Not allowed|Cancelled)\b/.test(summary.trim());
+
 /** True when the target is a shell command or code, shown in a monospace face. */
 export const isCodeTarget = (name: string) => name === "Bash" || name === "Grep" || name === "Glob";

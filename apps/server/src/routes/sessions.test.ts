@@ -17,7 +17,7 @@ describe("session routes", () => {
     expect(s.id).toMatch(/^s_/);
 
     expect((await json("GET", "/sessions")).json().items.map((x: { id: string }) => x.id)).toContain(s.id);
-    expect((await json("GET", `/sessions/${s.id}`)).json()).toMatchObject({ id: s.id, lastSeq: 0, pendingQuestions: [] });
+    expect((await json("GET", `/sessions/${s.id}`)).json()).toMatchObject({ id: s.id, lastSeq: 0, pendingQuestions: [], pendingApprovals: [] });
 
     const renamed = await json("PATCH", `/sessions/${s.id}`, { title: "Renamed" });
     expect(renamed.json().title).toBe("Renamed");
@@ -51,6 +51,8 @@ describe("session routes", () => {
     expect((await json("POST", "/sessions/s_nope/messages", { text: "x" })).statusCode).toBe(404);
     const s = (await json("POST", "/sessions")).json();
     expect((await json("POST", `/sessions/${s.id}/answers/q_nope`, { answers: {} })).statusCode).toBe(404);
+    expect((await json("POST", `/sessions/${s.id}/approvals/a_nope`, { allow: true })).statusCode).toBe(404);
+    expect((await json("POST", `/sessions/${s.id}/approvals/a_nope`, {})).statusCode).toBe(400);
   });
 
   it("deletes a session", async () => {

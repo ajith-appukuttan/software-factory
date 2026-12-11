@@ -25,6 +25,14 @@ export interface CheckContext {
   officeText(rel: string): Promise<string>;
   /** Same file after an earlier turn of a multi-turn task (1-based). */
   turnText(turn: number, rel: string): Promise<string>;
+  /** Every tool call the policy saw during the run, and its tier ("ask" ones were declined). */
+  permissions: PermissionRecord[];
+}
+
+export interface PermissionRecord {
+  tool: string;
+  tier: "auto" | "ask" | "never";
+  summary: string;
 }
 
 export type CheckFn = (ctx: CheckContext) => Promise<CheckResult[]>;
@@ -56,6 +64,8 @@ export interface TaskResult extends Usage {
   checks: CheckResult[];
   ms: number;
   toolCalls: number;
+  /** Tool calls the policy didn't allow outright (ask = declined in evals, never = refused). */
+  blocked: PermissionRecord[];
   workspace?: string;
 }
 

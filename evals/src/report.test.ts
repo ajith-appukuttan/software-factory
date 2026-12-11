@@ -4,7 +4,7 @@ import { median, printSummary, summarise } from "./report";
 import type { RunFile, TaskResult } from "./types";
 
 const r = (id: string, pass: boolean, ms = 1000, extra: Partial<TaskResult> = {}): TaskResult => ({
-  id, repeat: 1, status: "ok", pass, checks: pass ? [] : [{ name: "x", pass: false }], ms, toolCalls: 0,
+  id, repeat: 1, status: "ok", pass, checks: pass ? [] : [{ name: "x", pass: false }], ms, toolCalls: 0, blocked: [],
   inputTokens: 0, outputTokens: 0, costUsd: 0.1, ...extra,
 });
 

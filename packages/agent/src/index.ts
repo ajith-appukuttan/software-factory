@@ -2,4 +2,4 @@ export { runAgent, AGENT_TOOLS, type RunAgentOptions, type CanUseTool } from "./
 export { toEvents, summarise, SUMMARY_MAX } from "./toEvents";
 export { buildSystemPrompt } from "./systemPrompt";
 export { ensureWorkspace, isInside, WORKSPACE_DIRS } from "./workspace";
-export { spikePolicy } from "./spikePolicy";
+export { Policy, defaultRules, hardFloor, describeAction, inWorkspace, redact, type Tier, type Rule, type PolicyResult, type ToolRequest, type ActionDescription } from "./policy";

@@ -96,9 +96,60 @@ describe("ToolLog", () => {
     expect(screen.getByText("failed")).toBeInTheDocument();
   });
 
+  it("shows a refused step as not run, not failed, and in the present tense while pending", () => {
+    render(
+      <ToolLog
+        live
+        calls={[
+          { id: "a", name: "Bash", input: { command: "rm uploads/x" }, result: { ok: false, summary: "Declined by the person. Don't retry it." } },
+          { id: "b", name: "Bash", input: { command: "ls" } },
+        ]}
+      />,
+    );
+    expect(screen.getByText("not run")).toBeInTheDocument();
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(screen.getByText("Running")).toBeInTheDocument();
+  });
+
   it("expands a step to show its input and output", async () => {
     render(<ToolLog calls={calls.slice(2, 3)} live={false} />);
     await userEvent.click(screen.getByRole("button", { name: /step 2/ }));
     expect(screen.getByText("boom")).toBeInTheDocument();
+  });
+});
+
+describe("ApprovalCard", async () => {
+  const { ApprovalCard } = await import("./ApprovalCard");
+  const props = { action: "Send email in Gmail", target: "dana@acme.com", detail: "Q3 numbers" };
+
+  it("shows what will happen and sends the decision", async () => {
+    const onDecide = vi.fn(async () => {});
+    render(<ApprovalCard {...props} onDecide={onDecide} />);
+    expect(screen.getByTestId("approval-card")).toHaveTextContent("Send email in Gmail");
+    expect(screen.getByTestId("approval-card")).toHaveTextContent("dana@acme.com");
+    await userEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(onDecide).toHaveBeenCalledWith(false);
+  });
+
+  it("disables both buttons while sending and lets you retry after an error", async () => {
+    let fail = true;
+    const onDecide = vi.fn(async () => {
+      if (fail) {
+        fail = false;
+        throw new Error("approval not found");
+      }
+    });
+    render(<ApprovalCard {...props} onDecide={onDecide} />);
+    await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+    expect(await screen.findByText("approval not found")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+    expect(onDecide).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads as a log line once decided", () => {
+    const { rerender } = render(<ApprovalCard {...props} decision={{ allow: true, by: "user" }} onDecide={vi.fn()} />);
+    expect(screen.getByTestId("approval-decided")).toHaveTextContent("You allowed Send email in Gmail dana@acme.com");
+    rerender(<ApprovalCard {...props} decision={{ allow: false, by: "timeout" }} onDecide={vi.fn()} />);
+    expect(screen.getByTestId("approval-decided")).toHaveTextContent("Declined: no answer in time");
   });
 });

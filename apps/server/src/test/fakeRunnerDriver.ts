@@ -53,7 +53,7 @@ export class FakeRunnerDriver implements SandboxDriver {
       toRunner.end();
       await done;
     });
-    return { sessionId, conn, putFiles: async () => {}, getFiles: async () => {}, stop };
+    return { sessionId, conn, workspacePath: `/fake/${sessionId}`, putFiles: async () => {}, getFiles: async () => {}, stop };
   }
 
   async destroy(sessionId: string) {

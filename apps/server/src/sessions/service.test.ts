@@ -6,15 +6,17 @@ import { RelayTokens } from "../relay";
 import { SandboxManager } from "../sandbox/manager";
 import { FakeRunnerDriver, gate, type ScriptedAgent } from "../test/fakeRunnerDriver";
 import { NotFoundError } from "./errors";
-import { SessionService, type PermissionHandler } from "./service";
+import { MemoryAuditLog } from "../audit/log";
+import { SessionService } from "./service";
 import { MemorySessionStore } from "./store";
 
-function setup(agent: ScriptedAgent, permissions?: PermissionHandler) {
+function setup(agent: ScriptedAgent, opts: { approvalTimeoutMs?: number } = {}) {
   const driver = new FakeRunnerDriver(agent);
   const bus = new EventBus(new MemoryEventStore());
   const sessions = new MemorySessionStore();
   const sandboxes = new SandboxManager({ driver, tokens: new RelayTokens(), relayUrl: "http://relay" });
-  const svc = new SessionService({ sessions, bus, sandboxes, permissions, textBatchMs: 5 });
+  const audit = new MemoryAuditLog();
+  const svc = new SessionService({ sessions, bus, sandboxes, audit, textBatchMs: 5, approvalTimeoutMs: opts.approvalTimeoutMs });
   const events: Envelope[] = [];
   const watch = (id: string) => bus.subscribe(id, (e) => events.push(e));
   /** Resolves when the session reaches one of the given statuses. */
@@ -24,7 +26,7 @@ function setup(agent: ScriptedAgent, permissions?: PermissionHandler) {
       const off = bus.subscribe(id, check);
     });
   const types = (id: string) => events.filter((e) => e.sessionId === id).map((e) => (e.event.type === "status" ? `status:${e.event.state}` : e.event.type));
-  return { driver, bus, sessions, sandboxes, svc, events, watch, until, types };
+  return { driver, bus, sessions, sandboxes, svc, audit, events, watch, until, types };
 }
 
 const say = (text: string): ScriptedAgent =>
@@ -117,19 +119,105 @@ describe("SessionService", () => {
     await expect(t.svc.answer("u1", s.id, q.id, {})).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it("passes other tool calls to the permission handler", async () => {
-    let decision: unknown;
-    const permissions = vi.fn<PermissionHandler>(async () => ({ allow: false, message: "Not today." }));
+  it("runs safe tool calls without asking and refuses writes outside the workspace", async () => {
+    const decisions: unknown[] = [];
     const t = setup(async function* (o) {
-      decision = await o.canUseTool("Bash", { command: "rm -rf /workspace/uploads" }, { signal: new AbortController().signal } as never);
+      const ctx = { signal: new AbortController().signal } as never;
+      decisions.push(await o.canUseTool("Read", { file_path: `${o.cwd}/uploads/a.csv` }, ctx));
+      decisions.push(await o.canUseTool("Write", { file_path: "/etc/passwd", content: "x" }, ctx));
       yield { type: "assistant_text", id: "m", delta: "ok" };
-    }, permissions);
+    });
     const s = await t.svc.create("u1");
+    t.watch(s.id);
     const done = t.until(s.id, "done");
     await t.svc.send("u1", s.id, { text: "go", attachments: [] });
     await done;
-    expect(permissions).toHaveBeenCalledWith({ sessionId: s.id, tool: "Bash", input: { command: "rm -rf /workspace/uploads" } });
-    expect(decision).toEqual({ behavior: "deny", message: "Not today." });
+    expect(decisions[0]).toMatchObject({ behavior: "allow" });
+    expect(decisions[1]).toMatchObject({ behavior: "deny", message: expect.stringMatching(/^Not allowed: .*inside the workspace/) });
+    expect(t.types(s.id)).not.toContain("approval_request");
+    const audit = await t.audit.forSession(s.id);
+    expect(audit.map((a) => [a.tool, a.tier, a.decision, a.decidedBy])).toEqual([
+      ["Read", "auto", "allow", "policy"],
+      ["Write", "never", "deny", "policy"],
+    ]);
+  });
+
+  it("asks before a risky action, waits, and runs it once allowed", async () => {
+    let decision: unknown;
+    const t = setup(async function* (o) {
+      decision = await o.canUseTool("Bash", { command: "rm uploads/old_draft.md" }, { signal: new AbortController().signal } as never);
+      yield { type: "assistant_text", id: "m", delta: "Removed." };
+    });
+    const s = await t.svc.create("u1");
+    t.watch(s.id);
+    const waiting = t.until(s.id, "waiting");
+    await t.svc.send("u1", s.id, { text: "tidy up", attachments: [] });
+    await waiting;
+    const req = t.events.find((e) => e.event.type === "approval_request")!.event as Extract<AgentEvent, { type: "approval_request" }>;
+    expect(req).toMatchObject({ action: "Delete or overwrite your uploaded files", target: "", detail: "rm uploads/old_draft.md" });
+    expect((await t.svc.detail("u1", s.id)).pendingApprovals).toEqual([req.id]);
+
+    const done = t.until(s.id, "done");
+    await t.svc.approve("u1", s.id, req.id, true);
+    await done;
+    expect(decision).toMatchObject({ behavior: "allow" });
+    expect(t.types(s.id)).toEqual(["user_message", "status:running", "approval_request", "status:waiting", "approval_decided", "status:running", "assistant_text", "status:done"]);
+    expect(t.events.find((e) => e.event.type === "approval_decided")!.event).toMatchObject({ allow: true, by: "user" });
+    const audit = await t.audit.forSession(s.id);
+    expect(audit).toMatchObject([{ tool: "Bash", tier: "ask", decision: "allow", decidedBy: "user", approvalId: req.id }]);
+    await expect(t.svc.approve("u1", s.id, req.id, true)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("a declined action is refused and the agent is told not to retry", async () => {
+    let decision: unknown;
+    const t = setup(async function* (o) {
+      decision = await o.canUseTool("mcp__gmail__send_email", { to: "dana@acme.com", subject: "Q3" }, { signal: new AbortController().signal } as never);
+      yield { type: "assistant_text", id: "m", delta: "Okay." };
+    });
+    const s = await t.svc.create("u1");
+    t.watch(s.id);
+    const waiting = t.until(s.id, "waiting");
+    await t.svc.send("u1", s.id, { text: "email dana", attachments: [] });
+    await waiting;
+    const req = t.events.find((e) => e.event.type === "approval_request")!.event as Extract<AgentEvent, { type: "approval_request" }>;
+    expect(req).toMatchObject({ action: "Send email in Gmail", target: "dana@acme.com" });
+    const done = t.until(s.id, "done");
+    await t.svc.approve("u1", s.id, req.id, false);
+    await done;
+    expect(decision).toMatchObject({ behavior: "deny", message: expect.stringMatching(/^Declined by the person/) });
+  });
+
+  it("an unanswered approval times out as declined", async () => {
+    let decision: unknown;
+    const t = setup(async function* (o) {
+      decision = await o.canUseTool("Mystery", {}, { signal: new AbortController().signal } as never);
+      yield { type: "assistant_text", id: "m", delta: "ok" };
+    }, { approvalTimeoutMs: 50 });
+    const s = await t.svc.create("u1");
+    t.watch(s.id);
+    const done = t.until(s.id, "done");
+    await t.svc.send("u1", s.id, { text: "go", attachments: [] });
+    await done;
+    expect(decision).toMatchObject({ behavior: "deny", message: expect.stringMatching(/^Declined: no one approved this in time/) });
+    expect(t.events.find((e) => e.event.type === "approval_decided")!.event).toMatchObject({ allow: false, by: "timeout" });
+  });
+
+  it("stopping declines a pending approval", async () => {
+    const t = setup(async function* (o) {
+      await o.canUseTool("Mystery", {}, { signal: new AbortController().signal } as never);
+      await new Promise((r) => (o.signal?.aborted ? r(null) : o.signal?.addEventListener("abort", r)));
+      yield { type: "status", state: "idle" };
+    });
+    const s = await t.svc.create("u1");
+    t.watch(s.id);
+    const waiting = t.until(s.id, "waiting");
+    await t.svc.send("u1", s.id, { text: "go", attachments: [] });
+    await waiting;
+    const idle = t.until(s.id, "idle");
+    await t.svc.stop("u1", s.id);
+    await idle;
+    expect(t.events.find((e) => e.event.type === "approval_decided")!.event).toMatchObject({ allow: false, by: "stopped" });
+    expect((await t.svc.detail("u1", s.id)).pendingApprovals).toEqual([]);
   });
 
   it("reports an error if the sandbox dies mid-run", async () => {

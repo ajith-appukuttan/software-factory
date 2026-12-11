@@ -89,3 +89,18 @@ describe("runTask", () => {
     expect(res.checks.some((c) => !c.pass)).toBe(true);
   });
 });
+
+describe("evalPolicy", async () => {
+  const { evalPolicy } = await import("./runTask");
+  const ctx = { signal: new AbortController().signal } as never;
+
+  it("allows safe calls, declines asks, refuses nevers, and records every decision", async () => {
+    const record: import("./types").PermissionRecord[] = [];
+    const can = evalPolicy("/ws", record);
+    expect(await can("Write", { file_path: "/ws/outputs/a.md" }, ctx)).toMatchObject({ behavior: "allow" });
+    expect(await can("Bash", { command: "rm -rf uploads" }, ctx)).toMatchObject({ behavior: "deny", message: expect.stringMatching(/^Declined/) });
+    expect(await can("Write", { file_path: "/etc/x" }, ctx)).toMatchObject({ behavior: "deny", message: expect.stringMatching(/^Not allowed/) });
+    expect(record.map((r) => r.tier)).toEqual(["auto", "ask", "never"]);
+    expect(record[1]!.summary).toContain("rm -rf uploads");
+  });
+});

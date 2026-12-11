@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SessionStatus } from "@sf/shared";
 import type { Item } from "../state/view";
+import { ApprovalCard } from "./ApprovalCard";
 import { Markdown } from "./Markdown";
 import { QuestionCard } from "./QuestionCard";
 import { ToolLog } from "./ToolLog";
@@ -9,7 +10,12 @@ import { ToolLog } from "./ToolLog";
  * The work log. Follows new activity while you're at the bottom; if you've scrolled up,
  * it leaves you there and offers a way back down.
  */
-export function MessageList(props: { items: Item[]; status: SessionStatus; onAnswer: (questionId: string, answers: Record<string, string>) => Promise<void> }) {
+export function MessageList(props: {
+  items: Item[];
+  status: SessionStatus;
+  onAnswer: (questionId: string, answers: Record<string, string>) => Promise<void>;
+  onDecide: (approvalId: string, allow: boolean) => Promise<void>;
+}) {
   const { items, status } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -43,7 +49,7 @@ export function MessageList(props: { items: Item[]; status: SessionStatus; onAns
         <ol className="mx-auto flex max-w-[46rem] flex-col gap-5 px-5 py-8 md:px-8">
           {items.map((item, idx) => (
             <li key={item.key}>
-              <ItemView item={item} live={live && idx === lastTools} onAnswer={props.onAnswer} />
+              <ItemView item={item} live={live && idx === lastTools} onAnswer={props.onAnswer} onDecide={props.onDecide} />
             </li>
           ))}
         </ol>
@@ -64,7 +70,13 @@ export function MessageList(props: { items: Item[]; status: SessionStatus; onAns
   );
 }
 
-function ItemView({ item, live, onAnswer }: { item: Item; live: boolean; onAnswer: (id: string, a: Record<string, string>) => Promise<void> }) {
+function ItemView(props: {
+  item: Item;
+  live: boolean;
+  onAnswer: (id: string, a: Record<string, string>) => Promise<void>;
+  onDecide: (id: string, allow: boolean) => Promise<void>;
+}) {
+  const { item, live, onAnswer, onDecide } = props;
   switch (item.kind) {
     case "user":
       return (
@@ -83,8 +95,7 @@ function ItemView({ item, live, onAnswer }: { item: Item; live: boolean; onAnswe
     case "question":
       return <QuestionCard questions={item.questions} answers={item.answers} onAnswer={(a) => onAnswer(item.id, a)} />;
     case "approval":
-      // Stage 06 adds the approval card.
-      return <div className="needs-you text-sm">{item.action}: {item.target}</div>;
+      return <ApprovalCard action={item.action} target={item.target} detail={item.detail} decision={item.decision} onDecide={(allow) => onDecide(item.id, allow)} />;
     case "file":
       return (
         <div className="flex items-center gap-3 rounded-md border border-rule bg-panel px-4 py-3 text-sm">

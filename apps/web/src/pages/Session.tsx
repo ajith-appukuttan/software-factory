@@ -7,7 +7,7 @@ import { StatusBadge, statusLabel } from "../components/StatusBadge";
 import { TicketPanel } from "../components/TicketPanel";
 import { api, ApiError } from "../lib/api";
 import { useSessionStream } from "../state/store";
-import { openQuestions } from "../state/view";
+import { openApprovals, openQuestions } from "../state/view";
 
 export function Session() {
   const { id } = useParams<{ id: string }>();
@@ -20,7 +20,7 @@ export function Session() {
   const title = view.title ?? detail.data?.title ?? "Untitled task";
   const status = view.lastSeq > 0 ? view.status : (detail.data?.status ?? "idle");
   const live = status === "running" || status === "waiting";
-  const waiting = openQuestions(view).length > 0;
+  const waitingOn = openApprovals(view).length > 0 ? "approval" : openQuestions(view).length > 0 ? "question" : null;
 
   useEffect(() => {
     document.title = `${status === "waiting" ? "● Waiting for you · " : ""}${title} · Software Factory`;
@@ -74,13 +74,22 @@ export function Session() {
           {view.items.length === 0 && view.lastSeq === 0 && conn !== "open" ? (
             <div className="flex-1" />
           ) : (
-            <MessageList items={view.items} status={status} onAnswer={(qid, answers) => api.answer(id!, qid, { answers })} />
+            <MessageList
+              items={view.items}
+              status={status}
+              onAnswer={(qid, answers) => api.answer(id!, qid, { answers })}
+              onDecide={(aid, allow) => api.approve(id!, aid, allow)}
+            />
           )}
           <div className="mx-auto w-full max-w-[46rem] px-5 pb-5 md:px-8">
             <Composer
               onSend={(text) => api.send(id!, { text, attachments: [] })}
               placeholder={live ? "Add to the task while it's working" : "Ask for changes or a follow-up"}
-              hint={waiting ? "Answer the question above so the agent can continue." : undefined}
+              hint={
+                waitingOn === "approval" ? "Allow or decline the action above so the agent can continue."
+                : waitingOn === "question" ? "Answer the question above so the agent can continue."
+                : undefined
+              }
             />
           </div>
         </div>

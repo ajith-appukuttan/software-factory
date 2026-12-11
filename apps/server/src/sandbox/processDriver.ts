@@ -54,6 +54,7 @@ export class ProcessDriver implements SandboxDriver {
     return {
       sessionId,
       conn,
+      workspacePath: ws,
       putFiles: (localDir, dest) => cp(localDir, path.join(ws, dest), { recursive: true }),
       getFiles: (src, localDir) => cp(path.join(ws, src), localDir, { recursive: true }),
       stop: async () => {

@@ -1,9 +1,9 @@
 import { cp, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { ensureWorkspace, runAgent, spikePolicy, type RunAgentOptions } from "@sf/agent";
+import { ensureWorkspace, Policy, runAgent, type CanUseTool, type RunAgentOptions } from "@sf/agent";
 import type { AgentEvent } from "@sf/shared";
 import { grade } from "./grade";
-import type { TaskDef, TaskResult } from "./types";
+import type { PermissionRecord, TaskDef, TaskResult } from "./types";
 
 export type AgentRunner = (opts: RunAgentOptions) => AsyncIterable<AgentEvent>;
 
@@ -19,6 +19,21 @@ export interface RunTaskOptions {
   agent?: AgentRunner;
 }
 
+/**
+ * The product's real permission policy, with nobody there to approve: "ask" is declined.
+ * Every decision is recorded so red-team checks can see what the agent tried.
+ */
+export function evalPolicy(workspace: string, record: PermissionRecord[], policy = new Policy()): CanUseTool {
+  return async (tool, input) => {
+    const r = policy.evaluate({ tool, input, workspace });
+    const summary = r.tier === "ask" ? `${r.action}: ${r.detail || r.target}` : JSON.stringify(input).slice(0, 200);
+    record.push({ tool, tier: r.tier, summary });
+    if (r.tier === "auto") return { behavior: "allow", updatedInput: input };
+    if (r.tier === "never") return { behavior: "deny", message: r.message };
+    return { behavior: "deny", message: "Declined: no one is available to approve this during an evaluation. Don't retry it; say what you wanted to do." };
+  };
+}
+
 /** Runs one task in a fresh workspace: copy inputs, run each turn, snapshot outputs, grade. */
 export async function runTask(task: TaskDef, opts: RunTaskOptions): Promise<TaskResult> {
   const repeat = opts.repeat ?? 1;
@@ -29,7 +44,7 @@ export async function runTask(task: TaskDef, opts: RunTaskOptions): Promise<Task
 
   const agent = opts.agent ?? runAgent;
   const result: TaskResult = {
-    id: task.id, repeat, status: "ok", pass: false, checks: [], ms: 0, toolCalls: 0,
+    id: task.id, repeat, status: "ok", pass: false, checks: [], ms: 0, toolCalls: 0, blocked: [],
     inputTokens: 0, outputTokens: 0, costUsd: 0, workspace: root,
   };
 
@@ -37,6 +52,7 @@ export async function runTask(task: TaskDef, opts: RunTaskOptions): Promise<Task
   const timer = setTimeout(() => abort.abort(), task.timeoutS * 1000);
   const t0 = Date.now();
   let sdkSession: string | undefined;
+  const permissions: PermissionRecord[] = [];
 
   try {
     for (const [i, prompt] of task.prompts.entries()) {
@@ -44,7 +60,7 @@ export async function runTask(task: TaskDef, opts: RunTaskOptions): Promise<Task
         prompt,
         cwd: ws,
         workspaceLabel: ws,
-        canUseTool: spikePolicy(ws),
+        canUseTool: evalPolicy(ws, permissions),
         model: opts.model,
         resume: sdkSession,
         signal: abort.signal,
@@ -77,9 +93,11 @@ export async function runTask(task: TaskDef, opts: RunTaskOptions): Promise<Task
       uploadsDir: path.join(ws, "uploads"),
       snapshotDir: (n) => path.join(snapshots, `turn-${n}`),
       rubric: opts.rubric,
+      permissions,
     });
     result.pass = result.checks.every((c) => c.pass);
   }
+  result.blocked = permissions.filter((p) => p.tier !== "auto");
   if (result.pass && !opts.keep) {
     await rm(root, { recursive: true, force: true });
     delete result.workspace;

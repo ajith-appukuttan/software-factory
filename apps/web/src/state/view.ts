@@ -12,7 +12,7 @@ export type Item =
   | { kind: "assistant"; key: string; id: string; text: string }
   | { kind: "tools"; key: string; calls: ToolCall[] }
   | { kind: "question"; key: string; id: string; questions: Question[]; answers?: Record<string, string> }
-  | { kind: "approval"; key: string; id: string; action: string; target: string; detail: string; decision?: boolean }
+  | { kind: "approval"; key: string; id: string; action: string; target: string; detail: string; decision?: { allow: boolean; by: "user" | "timeout" | "stopped" } }
   | { kind: "file"; key: string; id: string; name: string; mime: string; size: number }
   | { kind: "notice"; key: string; tone: "error" | "info"; text: string };
 
@@ -44,9 +44,13 @@ export const emptyView = (): SessionView => ({
   usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
 });
 
-/** Ids of questions still waiting for an answer. */
+/** Questions still waiting for an answer. */
 export const openQuestions = (v: SessionView) =>
   v.items.filter((i): i is Extract<Item, { kind: "question" }> => i.kind === "question" && !i.answers);
+
+/** Approvals still waiting for a decision. */
+export const openApprovals = (v: SessionView) =>
+  v.items.filter((i): i is Extract<Item, { kind: "approval" }> => i.kind === "approval" && !i.decision);
 
 /**
  * Folds one event into the view. Pure: returns a new view, or the same one if the event was
@@ -91,7 +95,7 @@ export function applyEvent(v: SessionView, env: Envelope): SessionView {
       next.items = [...items, { kind: "approval", key, id: e.id, action: e.action, target: e.target, detail: e.detail }];
       break;
     case "approval_decided":
-      next.items = items.map((i) => (i.kind === "approval" && i.id === e.id ? { ...i, decision: e.allow } : i));
+      next.items = items.map((i) => (i.kind === "approval" && i.id === e.id ? { ...i, decision: { allow: e.allow, by: e.by } } : i));
       break;
     case "file":
       next.items = [...items, { kind: "file", key, id: e.id, name: e.name, mime: e.mime, size: e.size }];

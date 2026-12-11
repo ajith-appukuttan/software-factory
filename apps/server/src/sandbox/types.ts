@@ -12,6 +12,8 @@ export interface StartOptions {
 export interface Sandbox {
   readonly sessionId: string;
   readonly conn: RunnerConnection;
+  /** The workspace folder as the agent sees it (used by the permission policy). */
+  readonly workspacePath: string;
   /** Copies the contents of a local folder into the workspace (dest is relative to /workspace). */
   putFiles(localDir: string, dest: string): Promise<void>;
   /** Copies a workspace folder (relative to /workspace) into a local folder. */

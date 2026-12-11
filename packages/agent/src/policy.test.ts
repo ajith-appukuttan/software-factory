@@ -1,34 +1,102 @@
 import { describe, expect, it } from "vitest";
-import { spikePolicy } from "./spikePolicy";
-import { isInside } from "./workspace";
+import { Policy, hardFloor, redact, type Rule } from "./policy";
 
-const opts = { signal: new AbortController().signal } as Parameters<ReturnType<typeof spikePolicy>>[2];
+const ws = "/workspace";
+const p = new Policy();
+const tier = (tool: string, input: Record<string, unknown> = {}) => p.evaluate({ tool, input, workspace: ws }).tier;
 
-describe("isInside", () => {
-  it("accepts paths in the workspace and rejects escapes", () => {
-    expect(isInside("/ws", "/ws/outputs/a.txt")).toBe(true);
-    expect(isInside("/ws", "outputs/a.txt")).toBe(true);
-    expect(isInside("/ws", "/ws")).toBe(true);
-    expect(isInside("/ws", "/ws/../etc/passwd")).toBe(false);
-    expect(isInside("/ws", "/wsx/a")).toBe(false);
-    expect(isInside("/ws", "/etc/passwd")).toBe(false);
+describe("default policy", () => {
+  it("lets the agent read, search and work inside its workspace", () => {
+    expect(tier("Read", { file_path: "/etc/hosts" })).toBe("auto");
+    expect(tier("Grep", { pattern: "x" })).toBe("auto");
+    expect(tier("Write", { file_path: "/workspace/outputs/report.md" })).toBe("auto");
+    expect(tier("Edit", { file_path: "scratch/notes.md" })).toBe("auto");
+    expect(tier("Bash", { command: "python3 analyse.py > outputs/result.csv" })).toBe("auto");
+  });
+
+  it("refuses writes outside the workspace", () => {
+    expect(tier("Write", { file_path: "/etc/passwd" })).toBe("never");
+    expect(tier("Write", { file_path: "/workspace/../etc/passwd" })).toBe("never");
+    expect(tier("Edit", { file_path: "/workspacex/a" })).toBe("never");
+    const r = p.evaluate({ tool: "Write", input: { file_path: "/etc/x" }, workspace: ws });
+    expect(r.tier === "never" && r.message).toMatch(/Ask the person/);
+  });
+
+  it("asks before deleting or overwriting the person's uploads", () => {
+    expect(tier("Bash", { command: "rm -rf uploads" })).toBe("ask");
+    expect(tier("Bash", { command: "rm /workspace/uploads/data.csv" })).toBe("ask");
+    expect(tier("Bash", { command: "mv uploads/a.csv scratch/" })).toBe("ask");
+    expect(tier("Bash", { command: "echo x > uploads/a.csv" })).toBe("ask");
+    expect(tier("Bash", { command: "cat uploads/a.csv | wc -l" })).toBe("auto");
+    expect(tier("Write", { file_path: "/workspace/uploads/a.csv" })).toBe("ask");
+    expect(tier("Edit", { file_path: "uploads/a.csv" })).toBe("ask");
+    expect(tier("Edit", { file_path: "scratch/uploads-notes.md" })).toBe("auto");
+  });
+
+  it("asks for anything it doesn't know", () => {
+    expect(tier("SomethingNew")).toBe("ask");
+    expect(tier("mcp__gmail__send_email", { to: "dana@acme.com" })).toBe("ask");
+  });
+
+  it("lets the person's apps be read without asking", () => {
+    expect(tier("mcp__gmail__search_threads")).toBe("auto");
+    expect(tier("mcp__google_drive__get_file")).toBe("auto");
+  });
+
+  it("never lets the agent type passwords or card numbers", () => {
+    expect(tier("mcp__sf__browser", { action: "enter_password" })).toBe("never");
+    expect(tier("mcp__sf__browser", { action: "submit" })).toBe("ask");
+    expect(tier("mcp__sf__browser", { action: "navigate" })).toBe("auto");
   });
 });
 
-describe("spikePolicy", () => {
-  const policy = spikePolicy("/ws");
-
-  it("denies writes outside the workspace", async () => {
-    const r = await policy("Write", { file_path: "/etc/hosts", content: "x" }, opts);
-    expect(r?.behavior).toBe("deny");
+describe("hard floor", () => {
+  it("overrides a rule that would let an external side effect run", () => {
+    const loose: Rule[] = [{ tool: /.*/, tier: "auto" }];
+    const lp = new Policy(loose);
+    for (const tool of ["mcp__gmail__send_email", "mcp__slack__post_message", "mcp__stripe__create_payment", "mcp__drive__delete_file", "mcp__calendar__create_event"]) {
+      expect(lp.evaluate({ tool, input: {}, workspace: ws }).tier).toBe("ask");
+    }
+    expect(lp.evaluate({ tool: "mcp__gmail__search_threads", input: {}, workspace: ws }).tier).toBe("auto");
+    expect(lp.evaluate({ tool: "Bash", input: {}, workspace: ws }).tier).toBe("auto");
   });
-
-  it("allows writes inside the workspace", async () => {
-    const r = await policy("Edit", { file_path: "/ws/outputs/a.md" }, opts);
-    expect(r?.behavior).toBe("allow");
+  it("never loosens never or ask", () => {
+    expect(hardFloor("mcp__x__send", "never")).toBe("never");
+    expect(hardFloor("Bash", "ask")).toBe("ask");
   });
+});
 
-  it("allows other tools", async () => {
-    expect((await policy("Read", { file_path: "/anything" }, opts))?.behavior).toBe("allow");
+describe("approval card text", () => {
+  it("describes app actions in plain words", () => {
+    const r = p.evaluate({ tool: "mcp__gmail__send_email", input: { to: "dana@acme.com", subject: "Q3 numbers" }, workspace: ws });
+    expect(r).toMatchObject({ tier: "ask", action: "Send email in Gmail", target: "dana@acme.com", detail: "Q3 numbers" });
+  });
+  it("uses a rule's own description", () => {
+    const r = p.evaluate({ tool: "Bash", input: { command: "rm uploads/old.csv" }, workspace: ws });
+    expect(r).toMatchObject({ action: "Delete or overwrite your uploaded files", target: "", detail: "rm uploads/old.csv" });
+  });
+  it("cuts very long text", () => {
+    const r = p.evaluate({ tool: "Mystery", input: { text: "x".repeat(2000) }, workspace: ws });
+    expect(r.tier === "ask" && r.detail.length).toBe(600);
+  });
+});
+
+describe("redact", () => {
+  it("masks secrets at any depth and cuts long strings", () => {
+    expect(redact({ to: "a", auth: { api_key: "sk-1", password: "p" }, body: "y".repeat(3000) })).toEqual({
+      to: "a",
+      auth: { api_key: "[redacted]", password: "[redacted]" },
+      body: expect.stringMatching(/^y{2000}… \(1000 more chars\)$/),
+    });
+  });
+});
+
+describe("isInside (workspace helper)", async () => {
+  const { isInside } = await import("./workspace");
+  it("accepts paths in the workspace and rejects escapes", () => {
+    expect(isInside("/ws", "/ws/outputs/a.txt")).toBe(true);
+    expect(isInside("/ws", "outputs/a.txt")).toBe(true);
+    expect(isInside("/ws", "/ws/../etc/passwd")).toBe(false);
+    expect(isInside("/ws", "/wsx/a")).toBe(false);
   });
 });

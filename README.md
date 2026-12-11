@@ -16,7 +16,8 @@ in a sandbox, asks before risky steps, and hands back finished files.
 | 03 Sandbox | ✅ Runner, relay, process and Docker drivers, images; container and network tests pass locally, image builds run in CI |
 | 04 Server API and event streaming | ✅ REST + WebSocket API, event bus with replay, sessions, questions; tested end to end |
 | 05 React chat UI | ✅ Sessions, live work log, questions, plan and files panel, mobile layout; browser-tested |
-| 06 Permission engine and approval cards | Next |
+| 06 Permission engine and approval cards | ✅ Every tool call checked; approvals in the UI and terminal; audit log; red-team evals |
+| 07 Task list panel | Next |
 
 ## Layout
 
@@ -75,7 +76,7 @@ pnpm --filter @sf/server smoke "Create outputs/hello.txt"      # in another term
 
 Sessions are kept in memory until Stage 09.
 
-## Run the agent from the terminal (Stage 01 spike)
+## Run the agent from the terminal
 
 ```bash
 mkdir -p tmp/workspace/uploads && cp ~/some.csv tmp/workspace/uploads/

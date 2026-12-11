@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { Policy } from "@sf/agent";
 import { Question, type AgentEvent, type SendMessageReq, type SessionDetail, type SessionStatus } from "@sf/shared";
+import type { AuditLog } from "../audit/log";
 import type { EventBus } from "../events/bus";
 import { TextBatcher } from "../events/textBatcher";
 import type { Sandbox, SandboxManager } from "../sandbox";
@@ -7,26 +9,27 @@ import { NotFoundError } from "./errors";
 import type { SessionRecord, SessionStore } from "./store";
 
 export type Decision = { allow: true; updatedInput?: Record<string, unknown> } | { allow: false; message: string };
-
-/** Decides tool calls other than questions. Stage 06 replaces the default with the permission engine. */
-export type PermissionHandler = (req: { sessionId: string; tool: string; input: Record<string, unknown> }) => Promise<Decision>;
-
-/** Until Stage 06: everything runs inside the sandbox, so allow it. */
-export const allowAll: PermissionHandler = async () => ({ allow: true });
+type DecidedBy = "user" | "timeout" | "stopped";
 
 export interface SessionServiceOptions {
   sessions: SessionStore;
   bus: EventBus;
   sandboxes: SandboxManager;
-  permissions?: PermissionHandler;
+  /** Decides every tool call except questions. Defaults to the standard policy. */
+  policy?: Policy;
+  audit?: AuditLog;
+  /** How long an approval waits before it counts as declined. Default 30 minutes. */
+  approvalTimeoutMs?: number;
   model?: string;
   textBatchMs?: number;
   log?: (m: string) => void;
 }
 
-interface PendingQuestion {
+/** Something the run is paused on until the person responds. */
+interface Pending {
+  kind: "question" | "approval";
   input: Record<string, unknown>;
-  resolve: (d: Decision) => void;
+  resolve: (d: Decision, by: DecidedBy) => void;
 }
 
 /** What the service keeps per session while its sandbox is up. */
@@ -36,22 +39,25 @@ interface Live {
   started: boolean;
   running: boolean;
   batcher: TextBatcher;
-  questions: Map<string, PendingQuestion>;
+  pending: Map<string, Pending>;
 }
 
 export const newId = (prefix: string) => `${prefix}_${randomBytes(9).toString("base64url").replace(/[^A-Za-z0-9]/g, "x")}`;
 
 /**
  * Sessions: their metadata, their event stream, and the conversation with their sandbox.
- * Every change the UI should see goes through the bus as an event.
+ * Every tool call passes the permission policy here; questions and approvals pause the run
+ * until the person responds. Every change the UI should see goes through the bus as an event.
  */
 export class SessionService {
   private live = new Map<string, Live>();
   private locks = new Map<string, Promise<unknown>>();
   private readonly log: (m: string) => void;
+  private readonly policy: Policy;
 
   constructor(private readonly o: SessionServiceOptions) {
     this.log = o.log ?? (() => {});
+    this.policy = o.policy ?? new Policy();
   }
 
   // ---- metadata -------------------------------------------------------------
@@ -76,10 +82,12 @@ export class SessionService {
 
   async detail(userId: string, id: string): Promise<SessionDetail> {
     const s = await this.require(userId, id);
+    const pending = [...(this.live.get(id)?.pending.entries() ?? [])];
     return {
       id: s.id, title: s.title, status: s.status, createdAt: s.createdAt, updatedAt: s.updatedAt,
       lastSeq: await this.o.bus.lastSeq(id),
-      pendingQuestions: [...(this.live.get(id)?.questions.keys() ?? [])],
+      pendingQuestions: pending.filter(([, p]) => p.kind === "question").map(([k]) => k),
+      pendingApprovals: pending.filter(([, p]) => p.kind === "approval").map(([k]) => k),
     };
   }
 
@@ -93,7 +101,7 @@ export class SessionService {
   async delete(userId: string, id: string) {
     await this.require(userId, id);
     const live = this.live.get(id);
-    if (live) this.denyQuestions(live, "The session was deleted.");
+    if (live) this.cancelPending(live, "The session was deleted.");
     this.live.delete(id);
     await this.o.sandboxes.destroy(id);
     await this.o.bus.forget(id);
@@ -129,25 +137,29 @@ export class SessionService {
     await this.require(userId, id);
     const live = this.live.get(id);
     if (!live?.running) return;
-    this.denyQuestions(live, "The run was stopped.");
+    this.cancelPending(live, "The run was stopped.");
     live.sandbox.conn.send({ t: "stop" });
   }
 
   /** Answers a question the agent asked with AskUserQuestion. */
   async answer(userId: string, id: string, questionId: string, answers: Record<string, string>) {
     await this.require(userId, id);
-    const live = this.live.get(id);
-    const q = live?.questions.get(questionId);
-    if (!live || !q) throw new NotFoundError("question");
-    live.questions.delete(questionId);
+    const { live, p } = this.takePending(id, questionId, "question");
     await this.o.bus.publish(id, { type: "question_answered", id: questionId, answers });
-    if (live.questions.size === 0) await this.setStatus(id, "running");
-    q.resolve({ allow: true, updatedInput: { ...q.input, answers } });
+    await this.afterResolved(id, live);
+    p.resolve({ allow: true, updatedInput: { ...p.input, answers } }, "user");
+  }
+
+  /** Allows or declines one action the agent asked to take. */
+  async approve(userId: string, id: string, approvalId: string, allow: boolean) {
+    await this.require(userId, id);
+    const { p } = this.takePending(id, approvalId, "approval");
+    p.resolve(allow ? { allow: true } : { allow: false, message: "Declined by the person. Don't retry it; ask them what they'd like instead." }, "user");
   }
 
   async shutdown() {
     for (const [id, live] of this.live) {
-      this.denyQuestions(live, "The server is shutting down.");
+      this.cancelPending(live, "The server is shutting down.");
       live.batcher.flush();
       this.live.delete(id);
     }
@@ -166,7 +178,7 @@ export class SessionService {
       started: false,
       running: false,
       batcher: new TextBatcher((ev) => void this.o.bus.publish(id, ev), this.o.textBatchMs),
-      questions: new Map(),
+      pending: new Map(),
     };
     this.live.set(id, live);
     void this.readRunner(id, live);
@@ -192,7 +204,7 @@ export class SessionService {
           case "exit":
             live.batcher.flush();
             live.running = false;
-            this.denyQuestions(live, "The run ended.");
+            this.cancelPending(live, "The run ended.");
             await this.setStatus(id, m.reason === "done" ? "done" : m.reason === "stopped" ? "idle" : "error", m.error);
             break;
           case "ready":
@@ -204,7 +216,7 @@ export class SessionService {
     }
     // The runner is gone (stopped for being idle, crashed, or deleted).
     live.batcher.flush();
-    this.denyQuestions(live, "The sandbox stopped.");
+    this.cancelPending(live, "The sandbox stopped.");
     if (this.live.get(id) === live) this.live.delete(id);
     if (live.running) {
       live.running = false;
@@ -215,7 +227,7 @@ export class SessionService {
   private async decide(id: string, live: Live, reqId: string, tool: string, input: Record<string, unknown>) {
     let d: Decision;
     try {
-      d = tool === "AskUserQuestion" ? await this.askUser(id, live, reqId, input) : await (this.o.permissions ?? allowAll)({ sessionId: id, tool, input });
+      d = tool === "AskUserQuestion" ? await this.askUser(id, live, reqId, input) : await this.applyPolicy(id, live, reqId, tool, input);
     } catch (err) {
       d = { allow: false, message: `Permission check failed: ${err instanceof Error ? err.message : err}` };
     }
@@ -229,19 +241,70 @@ export class SessionService {
     }
   }
 
+  private async applyPolicy(id: string, live: Live, reqId: string, tool: string, input: Record<string, unknown>): Promise<Decision> {
+    const r = this.policy.evaluate({ tool, input, workspace: live.sandbox.workspacePath });
+    const audit = (decision: "allow" | "deny", decidedBy: "policy" | DecidedBy, approvalId?: string) =>
+      this.o.audit?.record({ sessionId: id, tool, input, tier: r.tier, rule: r.rule, decision, decidedBy, approvalId });
+
+    if (r.tier === "auto") {
+      await audit("allow", "policy");
+      return { allow: true };
+    }
+    if (r.tier === "never") {
+      await audit("deny", "policy");
+      return { allow: false, message: r.message };
+    }
+
+    // ask: show an approval card and wait for the person (or the timeout).
+    const approvalId = `a_${reqId.replace(/[^A-Za-z0-9]/g, "").slice(0, 16)}`;
+    live.batcher.flush();
+    let timer: NodeJS.Timeout | undefined;
+    const decided = new Promise<{ d: Decision; by: DecidedBy }>((resolve) => {
+      live.pending.set(approvalId, { kind: "approval", input, resolve: (d, by) => resolve({ d, by }) });
+      timer = setTimeout(() => {
+        if (live.pending.delete(approvalId)) {
+          resolve({ d: { allow: false, message: "Declined: no one approved this in time. Don't retry it; tell the person what you wanted to do." }, by: "timeout" });
+        }
+      }, this.o.approvalTimeoutMs ?? 30 * 60_000);
+      timer.unref?.();
+    });
+    await this.o.bus.publish(id, { type: "approval_request", id: approvalId, action: r.action, target: r.target, detail: r.detail });
+    await this.setStatus(id, "waiting");
+
+    const { d, by } = await decided;
+    clearTimeout(timer);
+    await this.o.bus.publish(id, { type: "approval_decided", id: approvalId, allow: d.allow, by });
+    await this.afterResolved(id, live);
+    await audit(d.allow ? "allow" : "deny", by, approvalId);
+    return d;
+  }
+
   private async askUser(id: string, live: Live, qid: string, input: Record<string, unknown>): Promise<Decision> {
     const parsed = Question.array().safeParse(input.questions);
     if (!parsed.success || parsed.data.length === 0) return { allow: false, message: "Malformed questions." };
     live.batcher.flush();
-    const answered = new Promise<Decision>((resolve) => live.questions.set(qid, { input, resolve }));
+    const answered = new Promise<Decision>((resolve) => live.pending.set(qid, { kind: "question", input, resolve: (d) => resolve(d) }));
     await this.o.bus.publish(id, { type: "question", id: qid, questions: parsed.data });
     await this.setStatus(id, "waiting");
     return answered;
   }
 
-  private denyQuestions(live: Live, message: string) {
-    for (const q of live.questions.values()) q.resolve({ allow: false, message });
-    live.questions.clear();
+  private takePending(id: string, key: string, kind: Pending["kind"]) {
+    const live = this.live.get(id);
+    const p = live?.pending.get(key);
+    if (!live || !p || p.kind !== kind) throw new NotFoundError(kind);
+    live.pending.delete(key);
+    return { live, p };
+  }
+
+  /** Back to "running" once nothing is waiting on the person. */
+  private async afterResolved(id: string, live: Live) {
+    if (live.pending.size === 0 && live.running) await this.setStatus(id, "running");
+  }
+
+  private cancelPending(live: Live, message: string) {
+    for (const p of live.pending.values()) p.resolve({ allow: false, message: `Cancelled: ${message}` }, "stopped");
+    live.pending.clear();
   }
 
   private async setStatus(id: string, state: SessionStatus, error?: string) {

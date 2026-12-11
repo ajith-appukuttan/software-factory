@@ -1,7 +1,8 @@
 /**
  * Runs the real server against a scripted fake model: no API key, no cost. For UI work and
  * browser tests. The fake plays one realistic job: looks for notes (and fails), asks who the
- * update is for, writes a file, checks it, and reports back in markdown.
+ * update is for, writes a file, checks it, asks to delete an old draft from your uploads (which
+ * needs your approval), and reports back in markdown.
  *
  *   pnpm --filter @sf/server dev:fake        # API on :8787 (PORT to change)
  *
@@ -58,10 +59,16 @@ function script(body: Record<string, unknown>): FakeReply {
       };
     case 3:
       return { toolUse: { name: "Bash", input: { command: "wc -w outputs/project_update.md" } } };
-    default:
+    case 4:
+      return { toolUse: { name: "Bash", input: { command: "rm -f uploads/old_draft.md" } } };
+    default: {
+      const lastResult = msgs.slice(msgs.lastIndexOf("tool_result"));
+      if (process.env.FAKE_DEBUG) console.log("last tool result:", lastResult.slice(0, 300));
+      const declined = /Declined|Cancelled/.test(lastResult);
       return {
-        text: `I couldn't find meeting notes in your uploads, so I worked from what I had and wrote the update for **${audience.toLowerCase()}**.\n\n**What's in it**\n\n- Budget approved at $240,000\n- Launch moves to **March 3, 2027**\n- Two risks, each with a mitigation\n\n| Section | Length |\n|---|---|\n| Summary | 2 lines |\n| Risks | table, 2 rows |\n\nIt's saved as \`outputs/project_update.md\`. Upload your notes and I'll fill in the details.`,
+        text: `I couldn't find meeting notes in your uploads, so I worked from what I had and wrote the update for **${audience.toLowerCase()}**.\n\n**What's in it**\n\n- Budget approved at $240,000\n- Launch moves to **March 3, 2027**\n- Two risks, each with a mitigation\n\n| Section | Length |\n|---|---|\n| Summary | 2 lines |\n| Risks | table, 2 rows |\n\nIt's saved as \`outputs/project_update.md\`. ${declined ? "I kept your old draft, as you asked." : "I removed the old draft from your uploads."} Upload your notes and I'll fill in the details.`,
       };
+    }
   }
 }
 

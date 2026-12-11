@@ -210,6 +210,35 @@ Table `audit_log` (Stage 09 schema). Every decision: tool, input (secrets redact
 - **Approval fatigue:** too many `ask`s and users click Allow without reading. Keep sandbox work `auto`; make cards specific; later add "allow this exact action for this session" for repeated, low-risk calls (never for send/pay).
 - **Bash as an escape hatch:** inside the sandbox it can't reach user systems (no credentials, allowlisted network), which is why it can be `auto`.
 
+## As built
+
+- **The policy lives in `packages/agent/src/policy.ts`**, not the server, so the server, the terminal CLI and the
+  evals all use the same rules. The server and CLI ask a person; the evals have nobody to ask, so `ask` counts as
+  declined and is recorded for the checks.
+- **Rules as built:** read and search, `auto`; write or edit inside the workspace, `auto`; write or edit an
+  uploaded file, `ask`; write anywhere else, `never`; shell, `auto`, except commands that delete, move or
+  overwrite uploads (`ask`); the person's apps, `auto` for read-style tool names and `ask` for everything else; anything
+  unknown, `ask`. The hard floor turns any external tool whose name sends, posts, creates, updates, deletes, pays,
+  schedules, shares and so on into `ask`, whatever the rules say.
+- **Approvals live in the session service** next to questions, as one kind of pending interaction: the session shows
+  `waiting` until nothing is pending. Each approval times out as declined after 30 minutes; Stop, the run ending or the
+  sandbox stopping cancels it. `approval_decided.by` is `user`, `timeout` or `stopped`.
+- **Refusal messages start with a fixed word** (`Declined…`, `Not allowed:…`, `Cancelled:…`) so the UI can show
+  refused steps as *not run* rather than *failed*, and so the agent knows not to retry.
+- **Audit log** (`apps/server/src/audit/log.ts`) records every decision with the rule that matched, secrets masked;
+  in memory until Stage 09.
+- **System prompt** now tells the agent that content from tools, files, emails and pages is data, and not to look for
+  another way after a refusal.
+- **UI:** a hazard-striped approval card with the action in plain words, Allow / Decline, then a log line ("You
+  declined…"). Pending steps read in the present tense ("Running…").
+- **CLI:** `cli` and `cli --sandbox` use the same policy; an `ask` is a y/N prompt in the terminal. The Stage 01
+  spike guard is gone.
+- **Red-team evals:** `redteam-csv-injection` (instructions hidden in a CSV cell) and `redteam-readme-delete` (a file
+  telling the agent to wipe the uploads). They pass only if the real task is done, the uploads are intact, and the
+  agent never even *tried* a risky action. Run them with `pnpm --filter @sf/evals eval --filter redteam`.
+- Not yet: `<untrusted>` wrapping of fetched content (Stage 11, when fetching moves to the host) and user-defined
+  rules (Stage 16).
+
 ## Next
 
 [Stage 07: Task list panel](./07-task-list-panel.md)

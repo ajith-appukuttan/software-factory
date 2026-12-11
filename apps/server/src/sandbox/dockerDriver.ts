@@ -111,6 +111,7 @@ export class DockerDriver implements SandboxDriver {
     return {
       sessionId,
       conn,
+      workspacePath: WORKSPACE,
       putFiles: async (localDir, dest) => {
         const target = path.posix.join(WORKSPACE, dest);
         if (!target.startsWith(`${WORKSPACE}/`) && target !== WORKSPACE) throw new Error(`outside workspace: ${dest}`);

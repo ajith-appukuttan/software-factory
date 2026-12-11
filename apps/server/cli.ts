@@ -9,8 +9,9 @@
  * (SANDBOX_DRIVER=process|docker, see src/sandbox/stack.ts); outputs are copied to ./tmp/cli-outputs/.
  */
 import path from "node:path";
+import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { ensureWorkspace, runAgent, spikePolicy } from "@sf/agent";
+import { ensureWorkspace, Policy, runAgent, type CanUseTool } from "@sf/agent";
 import type { AgentEvent } from "@sf/shared";
 import { createSandboxStack } from "./src/sandbox";
 
@@ -54,13 +55,34 @@ function print(ev: AgentEvent) {
 }
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
+const policy = new Policy();
+
+/** The real policy; an "ask" becomes a y/N prompt in the terminal. */
+async function decide(tool: string, input: Record<string, unknown>, workspace: string): Promise<{ allow: boolean; message?: string }> {
+  const r = policy.evaluate({ tool, input, workspace });
+  if (r.tier === "auto") return { allow: true };
+  if (r.tier === "never") {
+    console.log(`${c.red}✗ refused:${c.reset} ${tool} ${c.dim}${short(JSON.stringify(input))}${c.reset}`);
+    return { allow: false, message: r.message };
+  }
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question(`\n${c.cyan}? ${r.action}${c.reset}${r.target ? ` ${r.target}` : ""}${r.detail ? `\n  ${c.dim}${r.detail}${c.reset}` : ""}\n  Allow? [y/N] `);
+  rl.close();
+  const allow = /^y(es)?$/i.test(answer.trim());
+  return allow ? { allow } : { allow, message: "Declined by the person. Don't retry it; ask them what they'd like instead." };
+}
+
+const canUseTool = (workspace: string): CanUseTool => async (tool, input) => {
+  const d = await decide(tool, input, workspace);
+  return d.allow ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: d.message! };
+};
 
 if (!values.sandbox) {
   const ws = await ensureWorkspace(process.env.SPIKE_WORKSPACE ?? path.join(repoRoot, "tmp/workspace"));
   console.log(`${c.dim}workspace: ${ws} (not sandboxed)${c.reset}`);
   const ac = new AbortController();
   process.on("SIGINT", () => ac.abort());
-  for await (const ev of runAgent({ prompt, cwd: ws, canUseTool: spikePolicy(ws), signal: ac.signal })) print(ev);
+  for await (const ev of runAgent({ prompt, cwd: ws, canUseTool: canUseTool(ws), signal: ac.signal })) print(ev);
   process.exit(exitCode);
 }
 
@@ -74,8 +96,10 @@ process.on("SIGINT", () => sb.conn.send({ t: "stop" }));
 sb.conn.send({ t: "start", prompt, config: { model: process.env.MODEL_MAIN || undefined } });
 for await (const m of sb.conn.messages()) {
   if (m.t === "event") print(m.event);
-  // Inside a sandbox the agent's tools are contained, so the CLI allows them (Stage 06 adds the real policy).
-  if (m.t === "permission_request") sb.conn.send({ t: "permission_result", reqId: m.reqId, allow: true });
+  if (m.t === "permission_request") {
+    const d = await decide(m.tool, m.input, sb.workspacePath);
+    sb.conn.send({ t: "permission_result", reqId: m.reqId, allow: d.allow, message: d.message });
+  }
   if (m.t === "exit") {
     if (m.reason === "error") exitCode = 1;
     break;

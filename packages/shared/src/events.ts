@@ -37,7 +37,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("question"), id: z.string(), questions: z.array(Question) }),
   z.object({ type: z.literal("question_answered"), id: z.string(), answers: z.record(z.string(), z.string()) }),
   z.object({ type: z.literal("approval_request"), id: z.string(), action: z.string(), target: z.string(), detail: z.string() }),
-  z.object({ type: z.literal("approval_decided"), id: z.string(), allow: z.boolean(), by: z.enum(["user", "policy", "timeout"]) }),
+  z.object({ type: z.literal("approval_decided"), id: z.string(), allow: z.boolean(), by: z.enum(["user", "timeout", "stopped"]) }),
   z.object({ type: z.literal("task_update"), tasks: z.array(Task) }),
   z.object({ type: z.literal("file"), id: z.string(), name: z.string(), mime: z.string(), size: z.number() }),
   z.object({ type: z.literal("session_updated"), title: z.string() }),

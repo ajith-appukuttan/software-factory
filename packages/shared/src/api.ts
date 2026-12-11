@@ -17,6 +17,8 @@ export const SessionDetail = SessionSummary.extend({
   lastSeq: z.number().int().nonnegative(),
   /** Question ids waiting for an answer. */
   pendingQuestions: z.array(z.string()),
+  /** Approval ids waiting for a decision. */
+  pendingApprovals: z.array(z.string()),
 });
 export type SessionDetail = z.infer<typeof SessionDetail>;
 

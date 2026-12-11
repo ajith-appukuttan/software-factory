@@ -1,4 +1,5 @@
 import { buildApp } from "./app";
+import { MemoryAuditLog } from "./audit/log";
 import { EventBus } from "./events/bus";
 import { MemoryEventStore } from "./events/store";
 import { createSandboxStack } from "./sandbox";
@@ -13,6 +14,7 @@ const sessions = new SessionService({
   sessions: new MemorySessionStore(),
   bus,
   sandboxes: stack.manager,
+  audit: new MemoryAuditLog(), // SQLite in Stage 09
   model: process.env.MODEL_MAIN || undefined,
   log: (m) => console.log(m),
 });

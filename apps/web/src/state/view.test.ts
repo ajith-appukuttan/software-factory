@@ -52,6 +52,15 @@ describe("applyEvent", () => {
     expect(v.items[0]).toMatchObject({ answers: { "Format?": "PDF" } });
   });
 
+  it("tracks approvals and how they were decided", async () => {
+    const { openApprovals } = await import("./view");
+    let v = fold([{ type: "approval_request", id: "a1", action: "Send email in Gmail", target: "dana@acme.com", detail: "" }]);
+    expect(openApprovals(v).map((a) => a.id)).toEqual(["a1"]);
+    v = applyEvent(v, env({ type: "approval_decided", id: "a1", allow: false, by: "timeout" }, 2));
+    expect(openApprovals(v)).toEqual([]);
+    expect(v.items[0]).toMatchObject({ decision: { allow: false, by: "timeout" } });
+  });
+
   it("adds a notice on error and on stop", () => {
     const v = fold([
       { type: "status", state: "running" },

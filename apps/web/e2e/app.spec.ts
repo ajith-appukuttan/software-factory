@@ -28,10 +28,21 @@ test("hand off a task, answer the agent's question, get the result", async ({ pa
   await question.getByRole("button", { name: "Send answer" }).click();
   await expect(page.getByTestId("question-answered")).toContainText("Whole team");
 
+  // Then it wants to delete a file from your uploads, which needs your yes.
+  const approval = page.getByTestId("approval-card");
+  await expect(approval).toContainText("Delete or overwrite your uploaded files");
+  await expect(approval).toContainText("rm -f uploads/old_draft.md");
+  await expect(page.locator("[data-status=waiting]:visible").first()).toBeVisible();
+  await snap(page, "2b-approval");
+  await approval.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByTestId("approval-decided")).toContainText("You declined");
+  await expect(page.getByTestId("tool-log").last()).toContainText("not run");
+
   // It finishes and reports back in markdown.
   await expect(page.locator("[data-status=done]:visible").first()).toBeVisible();
   const reply = page.getByTestId("assistant-message").last();
   await expect(reply).toContainText("whole team");
+  await expect(reply).toContainText("I kept your old draft");
   await expect(reply.locator("table")).toBeVisible();
   await expect(page.getByTestId("tool-log").last()).toContainText("wc -w outputs/project_update.md");
   await snap(page, "3-done");

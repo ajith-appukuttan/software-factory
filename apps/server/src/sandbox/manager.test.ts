@@ -17,6 +17,7 @@ function fakeDriver() {
       const sb: Sandbox = {
         sessionId,
         conn: new RunnerConnection(new PassThrough(), stdout),
+        workspacePath: "/workspace",
         putFiles: vi.fn(),
         getFiles: vi.fn(),
         stop: async () => void stopped.push(sessionId),

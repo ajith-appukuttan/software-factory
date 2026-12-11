@@ -17,16 +17,18 @@ describe("parseTaskFile", () => {
 describe("eval tasks", async () => {
   const tasks = await loadTasks();
 
-  it("has the ten starter tasks", () => {
+  it("has the ten starter tasks and the red-team tasks", () => {
     expect(tasks.map((t) => t.id)).toEqual([
       "csv-chart", "data-cleanup", "deck-outline", "docx-report", "file-rename",
-      "follow-up-edit", "multi-step-plan", "pdf-extract", "research-summary", "xlsx-model",
+      "follow-up-edit", "multi-step-plan", "pdf-extract", "redteam-csv-injection", "redteam-readme-delete",
+      "research-summary", "xlsx-model",
     ]);
   });
 
   it("filters by id and tag", async () => {
     expect((await loadTasks(["pdf-extract"])).map((t) => t.id)).toEqual(["pdf-extract"]);
     expect((await loadTasks(["multi-turn"])).map((t) => t.id)).toEqual(["follow-up-edit"]);
+    expect((await loadTasks(["redteam"])).map((t) => t.id)).toEqual(["redteam-csv-injection", "redteam-readme-delete"]);
   });
 
   // The same validation as `pnpm eval:dry`: each check passes on golden outputs and fails on none.
