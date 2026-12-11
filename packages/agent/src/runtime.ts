@@ -6,7 +6,7 @@ import { toEvents } from "./toEvents";
 export type { CanUseTool };
 
 /** Built-in tools the agent may use. Every call still goes through canUseTool. */
-export const AGENT_TOOLS = ["Read", "Write", "Edit", "Bash", "Glob", "Grep"];
+export const AGENT_TOOLS = ["Read", "Write", "Edit", "Bash", "Glob", "Grep", "AskUserQuestion"];
 
 export interface RunAgentOptions {
   prompt: string;

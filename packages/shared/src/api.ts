@@ -1,4 +1,52 @@
 import { z } from "zod";
+import { Envelope, SessionStatus } from "./events";
 
 export const HealthRes = z.object({ ok: z.literal(true), version: z.string() });
 export type HealthRes = z.infer<typeof HealthRes>;
+
+export const SessionSummary = z.object({
+  id: z.string(),
+  title: z.string().nullable(),
+  status: SessionStatus,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type SessionSummary = z.infer<typeof SessionSummary>;
+
+export const SessionDetail = SessionSummary.extend({
+  lastSeq: z.number().int().nonnegative(),
+  /** Question ids waiting for an answer. */
+  pendingQuestions: z.array(z.string()),
+});
+export type SessionDetail = z.infer<typeof SessionDetail>;
+
+export const ListSessionsRes = z.object({ items: z.array(SessionSummary) });
+export type ListSessionsRes = z.infer<typeof ListSessionsRes>;
+
+export const CreateSessionReq = z.object({ title: z.string().min(1).max(200).optional() }).default({});
+export const RenameSessionReq = z.object({ title: z.string().min(1).max(200) });
+
+export const SendMessageReq = z.object({
+  text: z.string().trim().min(1).max(100_000),
+  /** File ids from uploads (Stage 08). */
+  attachments: z.array(z.string()).max(20).default([]),
+});
+export type SendMessageReq = z.infer<typeof SendMessageReq>;
+
+export const AnswerReq = z.object({
+  /** Answer per question text; free text is allowed ("Other"). */
+  answers: z.record(z.string(), z.string().max(5000)),
+});
+export type AnswerReq = z.infer<typeof AnswerReq>;
+
+export const ApprovalReq = z.object({ allow: z.boolean() });
+
+export const ListEventsQuery = z.object({
+  after: z.coerce.number().int().nonnegative().default(0),
+  limit: z.coerce.number().int().positive().max(5000).default(1000),
+});
+export const ListEventsRes = z.object({ items: z.array(Envelope) });
+export type ListEventsRes = z.infer<typeof ListEventsRes>;
+
+export const ErrorRes = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+export type ErrorRes = z.infer<typeof ErrorRes>;

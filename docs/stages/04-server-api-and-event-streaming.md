@@ -170,6 +170,27 @@ The `POST /answers/:questionId` route publishes `question_answered` and forwards
 - **Backpressure** on slow clients: if `socket.bufferedAmount` exceeds 1 MB, close the socket; the client reconnects with `after`.
 - **Multiple API instances:** handled in Stage 16 with Redis pub/sub.
 
+## As built
+
+What changed from the plan above while building it:
+
+- **Questions use the SDK's built-in `AskUserQuestion` tool**, not a custom `ask_user` tool. The SDK sends it
+  through the permission check; the server publishes a `question` event, sets the status to `waiting`, and
+  returns the user's answers as `updatedInput.answers`. The runner needed no changes, and there is no `answer`
+  message in the runner protocol.
+- **The server owns the session status.** The agent's own `status` events are not forwarded; the service
+  publishes `running` on send, `waiting` while a question is open, and `done` / `error` / `idle` (stopped) when
+  the runner reports the run's exit. A runner that disappears mid-run becomes `error`.
+- **Sandbox reuse.** The service asks the sandbox manager for the session's current sandbox on every message.
+  If the manager stopped it for being idle, a new one starts and the first message is sent as `start` with
+  `resume`, so the conversation continues.
+- **Stores are in memory** behind `EventStore` and `SessionStore` interfaces; Stage 09 swaps in SQLite.
+- **One local user** (`req.userId = "local"`) until sign-in in Stage 16. Other users' ids already return 404.
+- **Tests.** `FakeRunnerDriver` runs the real runner code in-process with a scripted agent, so the service,
+  routes and stream are tested over the real protocol without Docker or a model. `src/app.e2e.test.ts` drives
+  the whole server over HTTP and WebSocket with the real runner and SDK against the fake model, including a
+  question answered through the API.
+
 ## Next
 
 [Stage 05: React chat UI](./05-react-chat-ui.md)

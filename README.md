@@ -14,7 +14,8 @@ in a sandbox, asks before risky steps, and hands back finished files.
 | 01 Agent loop CLI spike | ✅ Code and unit tests done; needs a live run with an API key |
 | 02 Eval harness | ✅ 10 tasks with checks validated against golden outputs; needs a live baseline run |
 | 03 Sandbox | ✅ Runner, relay, process and Docker drivers, images; container and network tests pass locally, image builds run in CI |
-| 04 Server API and event streaming | Next |
+| 04 Server API and event streaming | ✅ REST + WebSocket API, event bus with replay, sessions, questions; tested end to end |
+| 05 React chat UI | Next |
 
 ## Layout
 
@@ -39,6 +40,26 @@ pnpm dev                    # web on http://localhost:5173, API on http://localh
 ```
 
 The web app calls the API through Vite's `/api` proxy. The header shows "Server connected" when it works.
+
+## Run the server
+
+```bash
+pnpm --filter @sf/server dev                                   # API on http://localhost:8787
+pnpm --filter @sf/server smoke "Create outputs/hello.txt"      # in another terminal
+```
+
+| Method | Path | Does |
+|---|---|---|
+| `POST` | `/sessions` | Create a session (`{ title? }`) |
+| `GET` | `/sessions` · `/sessions/:id` | List · details (status, last event number, open questions) |
+| `PATCH` · `DELETE` | `/sessions/:id` | Rename · delete (and its sandbox) |
+| `POST` | `/sessions/:id/messages` | Send a message (`{ text }`); queued as a follow-up if the agent is working |
+| `POST` | `/sessions/:id/stop` | Stop the current run |
+| `POST` | `/sessions/:id/answers/:questionId` | Answer the agent's question (`{ answers: { "<question>": "<answer>" } }`) |
+| `GET` | `/sessions/:id/events?after=N` | Events after number N |
+| `WS` | `/sessions/:id/stream?after=N` | Events after N, then live; reconnect with the last number you saw |
+
+Sessions are kept in memory until Stage 09.
 
 ## Run the agent from the terminal (Stage 01 spike)
 

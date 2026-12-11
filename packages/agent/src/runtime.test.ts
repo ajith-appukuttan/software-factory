@@ -69,7 +69,7 @@ describe("runAgent", () => {
     const { prompt, options } = queryFn.mock.calls[0]![0] as unknown as { prompt: string; options: Record<string, unknown> };
     expect(prompt).toBe("go");
     expect(options).toMatchObject({ cwd: "/tmp/ws", canUseTool: allow, resume: "sdk-1", settingSources: [] });
-    expect(options.tools).toEqual(["Read", "Write", "Edit", "Bash", "Glob", "Grep"]);
+    expect(options.tools).toEqual(["Read", "Write", "Edit", "Bash", "Glob", "Grep", "AskUserQuestion"]);
     expect(String(options.systemPrompt)).toContain("/tmp/ws/outputs");
   });
 
