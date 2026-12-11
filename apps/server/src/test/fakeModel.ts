@@ -13,7 +13,10 @@ export interface FakeModel {
   close(): Promise<void>;
 }
 
-export async function startFakeModel(script: (body: Record<string, unknown>, n: number) => FakeReply): Promise<FakeModel> {
+export async function startFakeModel(
+  script: (body: Record<string, unknown>, n: number) => FakeReply,
+  opts: { delayMs?: number } = {},
+): Promise<FakeModel> {
   const requests: FakeModel["requests"] = [];
   let n = 0;
   const server: Server = createServer(async (req, res) => {
@@ -30,6 +33,7 @@ export async function startFakeModel(script: (body: Record<string, unknown>, n: 
       return;
     }
     const reply = script(body, n++);
+    if (opts.delayMs) await new Promise((r) => setTimeout(r, opts.delayMs));
     const id = `msg_fake_${n}`;
     type Block = { type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> };
     const content: Block[] =

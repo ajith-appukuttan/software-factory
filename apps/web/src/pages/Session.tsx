@@ -1,0 +1,172 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import { Composer } from "../components/Composer";
+import { MessageList } from "../components/MessageList";
+import { StatusBadge, statusLabel } from "../components/StatusBadge";
+import { TicketPanel } from "../components/TicketPanel";
+import { api, ApiError } from "../lib/api";
+import { useSessionStream } from "../state/store";
+import { openQuestions } from "../state/view";
+
+export function Session() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const detail = useQuery({ queryKey: ["session", id], queryFn: () => api.getSession(id!), enabled: !!id, retry: false });
+  const { view, conn } = useSessionStream(id);
+  const [tab, setTab] = useState<"log" | "ticket">("log");
+
+  const title = view.title ?? detail.data?.title ?? "Untitled task";
+  const status = view.lastSeq > 0 ? view.status : (detail.data?.status ?? "idle");
+  const live = status === "running" || status === "waiting";
+  const waiting = openQuestions(view).length > 0;
+
+  useEffect(() => {
+    document.title = `${status === "waiting" ? "● Waiting for you · " : ""}${title} · Software Factory`;
+    return () => {
+      document.title = "Software Factory";
+    };
+  }, [status, title]);
+
+  useEffect(() => {
+    void qc.invalidateQueries({ queryKey: ["sessions"] });
+  }, [status, qc]);
+
+  if (detail.error instanceof ApiError && detail.error.status === 404) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="text-lg font-medium">This task doesn't exist any more.</p>
+        <button type="button" onClick={() => navigate("/")} className="rounded-md border border-ink px-3 py-1.5 text-sm">Start a new task</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="border-b border-rule bg-panel">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-5 py-3 md:flex-nowrap md:px-8">
+            <TitleEditor id={id!} title={title} />
+            <div className="flex shrink-0 items-center gap-3 md:ml-auto">
+              <StatusBadge status={status} />
+              {live && (
+                <button type="button" onClick={() => void api.stop(id!)} className="rounded-md border border-rule bg-panel px-3 py-1 text-sm hover:border-ink">
+                  Stop
+                </button>
+              )}
+              <DeleteButton id={id!} />
+            </div>
+          </div>
+          <div className={status === "running" ? "working-line" : "h-[2px]"} aria-hidden />
+          <div className="flex gap-1 px-4 pb-2 md:hidden" role="tablist">
+            {(["log", "ticket"] as const).map((t) => (
+              <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)} className={`rounded-md px-3 py-1 text-sm ${tab === t ? "bg-panel font-medium shadow-[inset_0_0_0_1px_var(--color-rule)]" : "text-muted"}`}>
+                {t === "log" ? "Work" : `Plan and files${view.tasks.length ? ` (${view.tasks.filter((x) => x.status !== "completed").length} left)` : ""}`}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        {conn === "reconnecting" && <div className="bg-wash px-5 py-1.5 text-center text-sm text-ink-soft" role="status">Connection lost. Reconnecting…</div>}
+
+        <div className={`min-h-0 flex-1 flex-col ${tab === "log" ? "flex" : "hidden md:flex"}`}>
+          {view.items.length === 0 && view.lastSeq === 0 && conn !== "open" ? (
+            <div className="flex-1" />
+          ) : (
+            <MessageList items={view.items} status={status} onAnswer={(qid, answers) => api.answer(id!, qid, { answers })} />
+          )}
+          <div className="mx-auto w-full max-w-[46rem] px-5 pb-5 md:px-8">
+            <Composer
+              onSend={(text) => api.send(id!, { text, attachments: [] })}
+              placeholder={live ? "Add to the task while it's working" : "Ask for changes or a follow-up"}
+              hint={waiting ? "Answer the question above so the agent can continue." : undefined}
+            />
+          </div>
+        </div>
+        <div className={`min-h-0 flex-1 overflow-y-auto md:hidden ${tab === "ticket" ? "block" : "hidden"}`}>
+          <TicketPanel view={view} />
+        </div>
+      </div>
+
+      <aside className="hidden w-72 shrink-0 overflow-y-auto border-l border-rule bg-paper md:block lg:w-80" aria-label="Plan and files">
+        <TicketPanel view={view} />
+      </aside>
+
+      <div aria-live="polite" className="sr-only">{statusLabel(status)}</div>
+    </div>
+  );
+}
+
+function TitleEditor({ id, title }: { id: string; title: string }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(title);
+  const qc = useQueryClient();
+
+  const save = async () => {
+    setEditing(false);
+    const t = value.trim();
+    if (!t || t === title) return setValue(title);
+    await api.renameSession(id, t);
+    await qc.invalidateQueries({ queryKey: ["sessions"] });
+  };
+
+  return editing ? (
+    <input
+      autoFocus
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => void save()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") void save();
+        if (e.key === "Escape") {
+          setValue(title);
+          setEditing(false);
+        }
+      }}
+      aria-label="Task name"
+      className="min-w-0 basis-full rounded border border-ink bg-panel px-2 py-0.5 text-lg font-semibold outline-none md:flex-1 md:basis-auto"
+    />
+  ) : (
+    <h1 className="min-w-0 basis-full truncate text-lg font-semibold md:basis-auto">
+      <button
+        type="button"
+        onClick={() => {
+          setValue(title);
+          setEditing(true);
+        }}
+        title="Rename" className="max-w-full truncate text-left hover:underline hover:decoration-rule hover:underline-offset-4">
+        {title}
+      </button>
+    </h1>
+  );
+}
+
+function DeleteButton({ id }: { id: string }) {
+  const [confirming, setConfirming] = useState(false);
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!confirming) return;
+    const t = setTimeout(() => setConfirming(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirming]);
+
+  return confirming ? (
+    <button
+      type="button"
+      onClick={async () => {
+        await api.deleteSession(id);
+        await qc.invalidateQueries({ queryKey: ["sessions"] });
+        navigate("/");
+      }}
+      className="rounded-md bg-fail px-3 py-1 text-sm font-medium text-panel"
+    >
+      Delete task and files
+    </button>
+  ) : (
+    <button type="button" onClick={() => setConfirming(true)} className="rounded-md px-2 py-1 text-sm text-muted hover:text-fail">
+      Delete
+    </button>
+  );
+}

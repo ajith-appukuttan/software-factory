@@ -1,0 +1,75 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const shots = process.env.SF_SCREENSHOTS; // folder to save screenshots in, for design review
+
+async function snap(page: Page, name: string) {
+  if (shots) await import("node:fs").then((fs) => fs.mkdirSync(shots, { recursive: true }));
+  if (shots) await page.screenshot({ path: `${shots}/${test.info().project.name}-${name}.png`, fullPage: false });
+}
+
+test("hand off a task, answer the agent's question, get the result", async ({ page, isMobile }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "What should we work on?" })).toBeVisible();
+  await snap(page, "1-home");
+
+  await page.getByLabel("Message").fill("Turn my meeting notes into a one-page update");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/s\/s_/);
+
+  // The agent works, fails to find the notes, then asks a question.
+  const question = page.getByTestId("question-card");
+  await expect(question).toBeVisible();
+  await expect(page.locator("[data-status=waiting]:visible").first()).toBeVisible();
+  await expect(page).toHaveTitle(/Waiting for you/);
+  await expect(page.getByTestId("tool-log").first()).toContainText("failed");
+  await snap(page, "2-question");
+
+  await question.getByRole("radio", { name: "Whole team" }).click();
+  await question.getByRole("button", { name: "Send answer" }).click();
+  await expect(page.getByTestId("question-answered")).toContainText("Whole team");
+
+  // It finishes and reports back in markdown.
+  await expect(page.locator("[data-status=done]:visible").first()).toBeVisible();
+  const reply = page.getByTestId("assistant-message").last();
+  await expect(reply).toContainText("whole team");
+  await expect(reply.locator("table")).toBeVisible();
+  await expect(page.getByTestId("tool-log").last()).toContainText("wc -w outputs/project_update.md");
+  await snap(page, "3-done");
+
+  // History survives a reload.
+  const before = await page.getByTestId("message-list").locator("ol > li").count();
+  await page.reload();
+  await expect(page.getByTestId("assistant-message").last()).toContainText("whole team");
+  await expect(page.getByTestId("message-list").locator("ol > li")).toHaveCount(before);
+
+  // The task is listed with its name.
+  if (isMobile) await page.getByRole("button", { name: "Show tasks" }).click();
+  await expect(page.getByRole("navigation", { name: "Tasks" }).getByText("Turn my meeting notes into a one-page update").first()).toBeVisible();
+  if (isMobile) await snap(page, "4-drawer");
+});
+
+test("rename and delete a task", async ({ page, isMobile }) => {
+  test.skip(isMobile, "same flow on desktop is enough");
+  await page.goto("/");
+  await page.getByLabel("Message").fill("Something to rename");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/s\/s_/);
+  await expect(page.locator("[data-status=waiting]").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Something to rename" }).click();
+  const name = page.getByLabel("Task name");
+  await name.fill("Renamed task");
+  await name.press("Enter");
+  await expect(page.getByRole("heading", { name: "Renamed task" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Tasks" }).getByText("Renamed task")).toBeVisible();
+
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Delete task and files" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("navigation", { name: "Tasks" }).getByText("Renamed task")).toHaveCount(0);
+});
+
+test("a missing task says so", async ({ page }) => {
+  await page.goto("/s/s_doesnotexist");
+  await expect(page.getByText("This task doesn't exist any more.")).toBeVisible();
+});

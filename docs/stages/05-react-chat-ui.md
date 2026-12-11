@@ -166,6 +166,29 @@ Friendly tool labels: keep a map `toolLabel(name, input)` in one file so every c
 - **Re-render storms** from fast deltas: the 250 ms server batching helps; also memoise items and keep the streaming message in its own component.
 - **Huge tool outputs:** server already cuts them; the card shows the first 2 KB with "show more" fetching the rest on demand (later).
 
+## As built
+
+**Design.** The product is a workshop where you hand off jobs and collect finished work. Cool slate on pale
+blueprint grey (`paper #EEF1F4`, `panel #FFFFFF`, `ink #1B2430`, `muted #5E6B7A`, `rule #D5DBE2`, `done #2E7D4F`,
+`fail #C23B2E`), set in Archivo. Safety yellow `#F2C230` means one thing only, *this needs you*: a hazard-striped
+edge on question (and later approval) cards and the dot on waiting sessions. The work column is white; the side
+rails are paper. Tool calls are a quiet one-line log with a thin rule; only things that need the person get a card.
+The only ambient motion is a progress line under the header while the agent works. Tokens live in
+`apps/web/src/index.css`.
+
+**State.** `src/state/view.ts` folds events into a `SessionView` with one pure function, used for both history
+and live events; events at or below `lastSeq` are ignored, so reconnect replays are safe. `connectStream`
+reconnects with backoff and `?after=lastSeq`.
+
+**Differences from the plan.** No list virtualisation yet (fine for hundreds of items); approval and file cards
+are placeholders until Stages 06 and 08; the Plan panel fills in once Stage 07 emits `task_update`. A `dev:fake`
+server script runs the real server against a scripted fake model so the UI can be built and browser-tested without
+a key. The code highlighter makes the bundle ~560 KB; split it if load time matters.
+
+**Tests.** 17 unit and component tests (event folding, question card, message box, tool log). Playwright runs the
+real server with the fake model in desktop and mobile layouts: hand off a task, answer the question, see the
+markdown result, reload with history intact, rename, delete, missing-task page.
+
 ## Next
 
 [Stage 06: Permission engine and approval cards](./06-permission-engine.md)

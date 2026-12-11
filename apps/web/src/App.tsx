@@ -1,43 +1,48 @@
-import { useQuery } from "@tanstack/react-query";
-import { getHealth } from "./lib/api";
+import { useState } from "react";
+import { BrowserRouter, Route, Routes } from "react-router";
+import { Sidebar } from "./components/Sidebar";
+import { Home } from "./pages/Home";
+import { Session } from "./pages/Session";
 
-/**
- * Stage 00 shell: the three-panel layout from docs/stages/05-react-chat-ui.md,
- * with placeholders until the chat (Stage 05) and tasks (Stage 07) are built.
- */
 export default function App() {
-  const health = useQuery({ queryKey: ["health"], queryFn: getHealth, retry: false });
-
   return (
-    <div className="grid h-screen grid-cols-1 md:grid-cols-[240px_1fr_280px]">
-      <aside className="hidden border-r border-neutral-200 p-4 md:block dark:border-neutral-800">
-        <h2 className="text-sm font-semibold text-neutral-500">Sessions</h2>
-      </aside>
-
-      <main className="flex flex-col">
-        <header className="flex items-center justify-between border-b border-neutral-200 px-6 py-3 dark:border-neutral-800">
-          <h1 className="text-lg font-semibold">Software Factory</h1>
-          <ServerStatus state={health.isPending ? "checking" : health.isSuccess ? "up" : "down"} />
-        </header>
-        <section className="flex flex-1 items-center justify-center p-6 text-neutral-500">
-          Describe a task to get started. (Chat arrives in Stage 05.)
-        </section>
-      </main>
-
-      <aside className="hidden border-l border-neutral-200 p-4 md:block dark:border-neutral-800">
-        <h2 className="text-sm font-semibold text-neutral-500">Tasks</h2>
-      </aside>
-    </div>
+    <BrowserRouter>
+      <Shell />
+    </BrowserRouter>
   );
 }
 
-function ServerStatus({ state }: { state: "checking" | "up" | "down" }) {
-  const label = { checking: "Checking server…", up: "Server connected", down: "Server offline" }[state];
-  const dot = { checking: "bg-neutral-400", up: "bg-green-500", down: "bg-red-500" }[state];
+function Shell() {
+  const [drawer, setDrawer] = useState(false);
   return (
-    <span role="status" className="flex items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
-      <span className={`h-2 w-2 rounded-full ${dot}`} />
-      {label}
-    </span>
+    <div className="flex h-full">
+      <aside className="hidden w-64 shrink-0 border-r border-rule bg-paper md:block">
+        <Sidebar />
+      </aside>
+
+      {drawer && (
+        <div className="fixed inset-0 z-20 md:hidden" role="dialog" aria-modal="true" aria-label="Tasks">
+          <button type="button" aria-label="Close" className="absolute inset-0 bg-ink/30" onClick={() => setDrawer(false)} />
+          <div className="absolute inset-y-0 left-0 w-72 border-r border-rule bg-paper shadow-xl">
+            <Sidebar onNavigate={() => setDrawer(false)} />
+          </div>
+        </div>
+      )}
+
+      <main className="flex min-w-0 flex-1 flex-col bg-panel">
+        <div className="flex items-center gap-3 border-b border-rule bg-paper px-4 py-2 md:hidden">
+          <button type="button" onClick={() => setDrawer(true)} aria-label="Show tasks" className="rounded-md border border-rule px-2.5 py-1 text-sm">
+            Tasks
+          </button>
+          <span className="text-sm font-[680] tracking-tight">Software Factory</span>
+        </div>
+        <div className="min-h-0 flex-1">
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/s/:id" element={<Session />} />
+          </Routes>
+        </div>
+      </main>
+    </div>
   );
 }

@@ -1,1 +1,163 @@
 @import "tailwindcss";
+@import "@fontsource-variable/archivo";
+
+/*
+ * Software Factory design tokens.
+ * Cool slate on pale blueprint grey. Safety yellow means one thing only: this needs you.
+ */
+@theme {
+  --font-sans: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
+
+  --color-paper: #eef1f4;
+  --color-panel: #ffffff;
+  --color-ink: #1b2430;
+  --color-ink-soft: #3a4656;
+  --color-muted: #5e6b7a;
+  --color-rule: #d5dbe2;
+  --color-wash: #e3e8ee;
+  --color-done: #2e7d4f;
+  --color-fail: #c23b2e;
+  --color-attention: #f2c230;
+  --color-attention-ink: #3d3000;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.1875rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2.25rem;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01";
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* The one memorable element: a hazard-striped edge on anything waiting for the person. */
+  .needs-you {
+    position: relative;
+    background: var(--color-panel);
+    border: 1px solid var(--color-rule);
+    border-radius: 6px;
+    padding: 1rem 1.25rem 1.1rem 1.75rem;
+    overflow: hidden;
+  }
+  .needs-you::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 8px;
+    background: repeating-linear-gradient(-45deg, var(--color-attention) 0 7px, var(--color-ink) 7px 12px);
+  }
+
+  /* The only ambient motion: a line that runs while the agent is working. */
+  .working-line {
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--color-ink) 40%, transparent);
+    background-size: 40% 100%;
+    background-repeat: no-repeat;
+    animation: working 1.6s ease-in-out infinite;
+  }
+  @keyframes working {
+    from {
+      background-position: -40% 0;
+    }
+    to {
+      background-position: 140% 0;
+    }
+  }
+
+  .prose-work {
+    font-size: var(--text-base);
+    line-height: 1.6;
+    max-width: 70ch;
+  }
+  .prose-work > * + * {
+    margin-top: 0.75em;
+  }
+  .prose-work h1,
+  .prose-work h2,
+  .prose-work h3 {
+    font-weight: 650;
+    line-height: 1.25;
+    margin-top: 1.25em;
+  }
+  .prose-work h1 {
+    font-size: var(--text-xl);
+  }
+  .prose-work h2 {
+    font-size: var(--text-lg);
+  }
+  .prose-work ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+  .prose-work ol {
+    list-style: decimal;
+    padding-left: 1.25rem;
+  }
+  .prose-work a {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .prose-work code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--color-wash);
+    padding: 0.1em 0.3em;
+    border-radius: 3px;
+  }
+  .prose-work pre {
+    background: var(--color-ink);
+    color: #e6ebf1;
+    padding: 0.85rem 1rem;
+    border-radius: 6px;
+    overflow-x: auto;
+    font-size: var(--text-sm);
+    line-height: 1.5;
+  }
+  .prose-work pre code {
+    background: none;
+    padding: 0;
+    color: inherit;
+  }
+  .prose-work table {
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+  }
+  .prose-work th,
+  .prose-work td {
+    border-bottom: 1px solid var(--color-rule);
+    padding: 0.35rem 0.75rem 0.35rem 0;
+    text-align: left;
+  }
+  .prose-work th {
+    font-weight: 600;
+  }
+}

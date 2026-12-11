@@ -15,7 +15,8 @@ in a sandbox, asks before risky steps, and hands back finished files.
 | 02 Eval harness | ✅ 10 tasks with checks validated against golden outputs; needs a live baseline run |
 | 03 Sandbox | ✅ Runner, relay, process and Docker drivers, images; container and network tests pass locally, image builds run in CI |
 | 04 Server API and event streaming | ✅ REST + WebSocket API, event bus with replay, sessions, questions; tested end to end |
-| 05 React chat UI | Next |
+| 05 React chat UI | ✅ Sessions, live work log, questions, plan and files panel, mobile layout; browser-tested |
+| 06 Permission engine and approval cards | Next |
 
 ## Layout
 
@@ -40,6 +41,19 @@ pnpm dev                    # web on http://localhost:5173, API on http://localh
 ```
 
 The web app calls the API through Vite's `/api` proxy. The header shows "Server connected" when it works.
+
+## Try the app without an API key
+
+```bash
+pnpm --filter @sf/server dev:fake    # real server, scripted fake model, on :8787
+pnpm --filter @sf/web dev            # http://localhost:5173
+```
+
+The fake model plays one job (it looks for notes, asks who the update is for, writes a file and reports back),
+so you can click through the whole flow. Use `pnpm --filter @sf/server dev` with a real key instead.
+
+Browser tests: `pnpm --filter @sf/web e2e` (set `PW_CHANNEL=chrome` to use your installed Chrome, and
+`SF_SCREENSHOTS=./shots` to save screenshots).
 
 ## Run the server
 

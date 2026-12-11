@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import type { AgentEvent, Envelope } from "@sf/shared";
+import { applyEvent, emptyView, openQuestions, type SessionView } from "./view";
+
+let seq = 0;
+const env = (event: AgentEvent, s = ++seq): Envelope => ({ sessionId: "s", seq: s, at: "", event });
+const fold = (events: AgentEvent[]) => {
+  seq = 0;
+  return events.reduce<SessionView>((v, e) => applyEvent(v, env(e)), emptyView());
+};
+
+describe("applyEvent", () => {
+  it("builds a conversation: user, streamed assistant text, grouped tool calls with results", () => {
+    const v = fold([
+      { type: "user_message", id: "m0", text: "Chart sales", attachments: [] },
+      { type: "status", state: "running" },
+      { type: "assistant_text", id: "a1", delta: "Reading " },
+      { type: "assistant_text", id: "a1", delta: "the file." },
+      { type: "tool_call", id: "t1", name: "Read", input: { file_path: "/workspace/uploads/sales.csv" } },
+      { type: "tool_call", id: "t2", name: "Bash", input: { command: "python chart.py" } },
+      { type: "tool_result", id: "t1", ok: true, summary: "month,region" },
+      { type: "tool_result", id: "t2", ok: false, summary: "No module named pandas" },
+      { type: "assistant_text", id: "a2", delta: "Done." },
+      { type: "status", state: "done" },
+    ]);
+    expect(v.items.map((i) => i.kind)).toEqual(["user", "assistant", "tools", "assistant"]);
+    const tools = v.items[2]!;
+    expect(tools.kind === "tools" && tools.calls.map((c) => c.result?.ok)).toEqual([true, false]);
+    expect(v.items[1]).toMatchObject({ text: "Reading the file." });
+    expect(v.status).toBe("done");
+    expect(v.lastSeq).toBe(10);
+  });
+
+  it("ignores events it has already seen (replays after reconnect)", () => {
+    seq = 0;
+    const a = applyEvent(emptyView(), env({ type: "user_message", id: "m", text: "hi", attachments: [] }, 1));
+    const b = applyEvent(a, env({ type: "user_message", id: "m", text: "hi", attachments: [] }, 1));
+    expect(b).toBe(a);
+  });
+
+  it("tracks open questions and their answers; hides the AskUserQuestion tool call", () => {
+    const q = [{ question: "Format?", header: "Format", options: [{ label: "PDF" }, { label: "Word" }], multiSelect: false }];
+    let v = fold([
+      { type: "tool_call", id: "q1", name: "AskUserQuestion", input: { questions: q } },
+      { type: "question", id: "q1", questions: q },
+      { type: "status", state: "waiting" },
+    ]);
+    expect(v.items.map((i) => i.kind)).toEqual(["question"]);
+    expect(openQuestions(v).map((x) => x.id)).toEqual(["q1"]);
+    v = applyEvent(v, env({ type: "question_answered", id: "q1", answers: { "Format?": "PDF" } }, 4));
+    expect(openQuestions(v)).toEqual([]);
+    expect(v.items[0]).toMatchObject({ answers: { "Format?": "PDF" } });
+  });
+
+  it("adds a notice on error and on stop", () => {
+    const v = fold([
+      { type: "status", state: "running" },
+      { type: "status", state: "error", error: "The sandbox stopped unexpectedly." },
+      { type: "status", state: "running" },
+      { type: "status", state: "idle" },
+    ]);
+    expect(v.items).toMatchObject([
+      { kind: "notice", tone: "error", text: "The sandbox stopped unexpectedly." },
+      { kind: "notice", tone: "info", text: "Stopped." },
+    ]);
+  });
+
+  it("collects tasks, files, title and usage", () => {
+    const v = fold([
+      { type: "task_update", tasks: [{ id: "1", subject: "Read data", status: "completed" }] },
+      { type: "file", id: "f1", name: "chart.png", mime: "image/png", size: 1234 },
+      { type: "session_updated", title: "Sales chart" },
+      { type: "usage", inputTokens: 100, outputTokens: 10, costUsd: 0.01 },
+      { type: "usage", inputTokens: 50, outputTokens: 5, costUsd: 0.005 },
+    ]);
+    expect(v.tasks).toHaveLength(1);
+    expect(v.files.map((f) => f.name)).toEqual(["chart.png"]);
+    expect(v.title).toBe("Sales chart");
+    expect(v.usage).toEqual({ inputTokens: 150, outputTokens: 15, costUsd: 0.015 });
+  });
+});
