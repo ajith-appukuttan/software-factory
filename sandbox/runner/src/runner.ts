@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Writable } from "node:stream";
-import { runAgent, type CanUseTool, type RunAgentOptions } from "@sf/agent";
+import { runAgent, TaskTracker, type CanUseTool, type RunAgentOptions } from "@sf/agent";
 import { HostMsg, encodeLine, readLines, type AgentEvent, type RunConfig, type RunnerMsg } from "@sf/shared";
 
 export const RUNNER_VERSION = "0.1.0";
@@ -33,6 +33,8 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
   const pending = new Map<string, (r: PermissionResult) => void>();
   const queue: string[] = [];
   let config: RunConfig = {};
+  // One checklist per sandbox, so the plan carries across follow-up turns.
+  const tasks = new TaskTracker();
   let sdkSession: string | undefined;
   // In an object so TypeScript doesn't narrow it away: the run's own closure clears it.
   const state: { current: { abort: AbortController; done: Promise<void> } | null } = { current: null };
@@ -63,6 +65,7 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
           maxTurns: config.maxTurns,
           workspaceLabel: config.workspaceLabel ?? cwd,
           signal: abort.signal,
+          tasks,
           onSession: (id) => {
             if (id !== sdkSession) {
               sdkSession = id;

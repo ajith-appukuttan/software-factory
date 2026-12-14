@@ -1,12 +1,13 @@
 import { query, type CanUseTool, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent } from "@sf/shared";
 import { buildSystemPrompt } from "./systemPrompt";
+import { TaskTracker } from "./tasks";
 import { toEvents } from "./toEvents";
 
 export type { CanUseTool };
 
 /** Built-in tools the agent may use. Every call still goes through canUseTool. */
-export const AGENT_TOOLS = ["Read", "Write", "Edit", "Bash", "Glob", "Grep", "AskUserQuestion"];
+export const AGENT_TOOLS = ["Read", "Write", "Edit", "Bash", "Glob", "Grep", "AskUserQuestion", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"];
 
 export interface RunAgentOptions {
   prompt: string;
@@ -21,6 +22,8 @@ export interface RunAgentOptions {
   model?: string;
   maxTurns?: number;
   signal?: AbortSignal;
+  /** Follows the agent's checklist. Pass the same one to every turn of a session. */
+  tasks?: TaskTracker;
   /** Called once with the SDK's session id, so a later run can resume it. */
   onSession?: (sdkSessionId: string) => void;
   /** Swappable for tests. */
@@ -35,6 +38,7 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
   yield { type: "status", state: "running" };
   let failed = false;
   let sessionReported = false;
+  const tasks = opts.tasks ?? new TaskTracker();
 
   try {
     const run = (opts.queryFn ?? query)({
@@ -60,6 +64,11 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
       for (const ev of toEvents(msg)) {
         if (ev.type === "status" && ev.state === "error") failed = true;
         yield ev;
+        const changed =
+          ev.type === "tool_call" ? tasks.onToolCall(ev.id, ev.name, ev.input)
+          : ev.type === "tool_result" ? tasks.onToolResult(ev.id, ev.ok, ev.summary)
+          : null;
+        if (changed) yield { type: "task_update", tasks: changed };
       }
     }
     if (!failed) yield { type: "status", state: abortController.signal.aborted ? "idle" : "done" };

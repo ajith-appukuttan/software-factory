@@ -105,6 +105,24 @@ Task list:
 - **Agent forgets to update:** the system prompt plus an eval check; if still unreliable, add a hook that reminds the agent after N tool calls without a task update.
 - **Over-long lists:** cap at 12 tasks in the tool.
 
+## As built
+
+- **No custom tools.** The SDK has built-in checklist tools, so the agent uses those. This SDK version (0.3.341)
+  offers `TaskCreate` / `TaskUpdate` / `TaskList` / `TaskGet` and rejects `TodoWrite` ("disabled for this
+  session"). We found this by running the real SDK against the fake model, not from the docs.
+- **`TaskTracker`** (`packages/agent/src/tasks.ts`) follows the checklist: the SDK assigns task ids and reports them
+  only in tool results ("Task #3 created successfully: …"), so calls are remembered until their results arrive;
+  `TaskList` results resync the whole list. It also understands `TodoWrite`, for older SDKs. `runAgent` emits
+  `task_update` with the whole list whenever it changes. The runner keeps one tracker per sandbox, so the plan
+  carries across follow-up turns.
+- **System prompt:** keep a 3–8 step plan for anything non-trivial, steps as outcomes with an `activeForm`, one in
+  progress at a time, last step "Check the work".
+- **UI:** checklist tool calls are kept out of the work log; the Plan panel shows "n of m done", a progress bar, a
+  half-filled box for the current step and a green check for finished ones; the header shows the current step
+  ("Working · Writing the update"); the phone tab shows how many are left.
+- **Not yet:** an eval check that multi-step tasks keep a plan; tasks aren't persisted beyond the event log until
+  Stage 09.
+
 ## Next
 
 [Stage 08: Files: uploads, delivery, preview](./08-files.md)

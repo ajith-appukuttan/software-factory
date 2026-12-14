@@ -7,7 +7,7 @@ import { StatusBadge, statusLabel } from "../components/StatusBadge";
 import { TicketPanel } from "../components/TicketPanel";
 import { api, ApiError } from "../lib/api";
 import { useSessionStream } from "../state/store";
-import { openApprovals, openQuestions } from "../state/view";
+import { currentStep, openApprovals, openQuestions } from "../state/view";
 
 export function Session() {
   const { id } = useParams<{ id: string }>();
@@ -20,6 +20,7 @@ export function Session() {
   const title = view.title ?? detail.data?.title ?? "Untitled task";
   const status = view.lastSeq > 0 ? view.status : (detail.data?.status ?? "idle");
   const live = status === "running" || status === "waiting";
+  const remaining = view.tasks.filter((x) => x.status !== "completed").length;
   const waitingOn = openApprovals(view).length > 0 ? "approval" : openQuestions(view).length > 0 ? "question" : null;
 
   useEffect(() => {
@@ -48,8 +49,8 @@ export function Session() {
         <header className="border-b border-rule bg-panel">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-5 py-3 md:flex-nowrap md:px-8">
             <TitleEditor id={id!} title={title} />
-            <div className="flex shrink-0 items-center gap-3 md:ml-auto">
-              <StatusBadge status={status} />
+            <div className="flex min-w-0 items-center gap-3 md:ml-auto">
+              <StatusBadge status={status} step={currentStep(view)} />
               {live && (
                 <button type="button" onClick={() => void api.stop(id!)} className="rounded-md border border-rule bg-panel px-3 py-1 text-sm hover:border-ink">
                   Stop
@@ -62,7 +63,7 @@ export function Session() {
           <div className="flex gap-1 px-4 pb-2 md:hidden" role="tablist">
             {(["log", "ticket"] as const).map((t) => (
               <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)} className={`rounded-md px-3 py-1 text-sm ${tab === t ? "bg-panel font-medium shadow-[inset_0_0_0_1px_var(--color-rule)]" : "text-muted"}`}>
-                {t === "log" ? "Work" : `Plan and files${view.tasks.length ? ` (${view.tasks.filter((x) => x.status !== "completed").length} left)` : ""}`}
+                {t === "log" ? "Work" : `Plan and files${remaining ? ` (${remaining} left)` : ""}`}
               </button>
             ))}
           </div>

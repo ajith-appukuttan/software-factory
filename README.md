@@ -17,7 +17,8 @@ in a sandbox, asks before risky steps, and hands back finished files.
 | 04 Server API and event streaming | ✅ REST + WebSocket API, event bus with replay, sessions, questions; tested end to end |
 | 05 React chat UI | ✅ Sessions, live work log, questions, plan and files panel, mobile layout; browser-tested |
 | 06 Permission engine and approval cards | ✅ Every tool call checked; approvals in the UI and terminal; audit log; red-team evals |
-| 07 Task list panel | Next |
+| 07 Task list panel | ✅ The agent's plan, live in the Plan panel and header; tracked from the SDK's task tools |
+| 08 Files: uploads, delivery, preview | Next |
 
 ## Layout
 

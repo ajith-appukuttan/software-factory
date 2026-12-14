@@ -22,6 +22,12 @@ test("hand off a task, answer the agent's question, get the result", async ({ pa
   await expect(page.locator("[data-status=waiting]:visible").first()).toBeVisible();
   await expect(page).toHaveTitle(/Waiting for you/);
   await expect(page.getByTestId("tool-log").first()).toContainText("failed");
+  // The agent's plan, kept with TaskCreate / TaskUpdate, shows in the Plan panel (a tab on phones).
+  if (!isMobile) {
+    const ticket = page.getByRole("complementary", { name: "Plan and files" });
+    await expect(ticket.locator("[data-task-status]")).toHaveCount(4);
+    await expect(ticket.locator("[data-task-status=in_progress]")).toContainText("Looking for the meeting notes");
+  }
   await snap(page, "2-question");
 
   await question.getByRole("radio", { name: "Whole team" }).click();
@@ -45,7 +51,11 @@ test("hand off a task, answer the agent's question, get the result", async ({ pa
   await expect(reply).toContainText("I kept your old draft");
   await expect(reply.locator("table")).toBeVisible();
   await expect(page.getByTestId("tool-log").last()).toContainText("wc -w outputs/project_update.md");
+  await expect(page.getByTestId("message-list")).not.toContainText("TaskCreate");
+  if (isMobile) await page.getByRole("tab", { name: /Plan and files/ }).click();
+  await expect(page.locator("[data-testid=ticket]:visible")).toContainText("4 of 4 done");
   await snap(page, "3-done");
+  if (isMobile) await page.getByRole("tab", { name: "Work" }).click();
 
   // History survives a reload.
   const before = await page.getByTestId("message-list").locator("ol > li").count();

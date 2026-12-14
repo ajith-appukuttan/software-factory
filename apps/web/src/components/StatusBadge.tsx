@@ -14,11 +14,16 @@ export function statusLabel(s: SessionStatus) {
 }
 
 /** A short status with a mark; yellow is reserved for "waiting for you". */
-export function StatusBadge({ status }: { status: SessionStatus }) {
+export function StatusBadge({ status, step }: { status: SessionStatus; step?: string | null }) {
   return (
-    <span className="inline-flex items-center gap-2 text-sm text-ink-soft" data-status={status}>
+    <span className="inline-flex min-w-0 items-center gap-2 text-sm text-ink-soft" data-status={status}>
       <StatusMark status={status} />
-      {LABEL[status]}
+      <span className="shrink-0">{LABEL[status]}</span>
+      {status === "running" && step && (
+        <span className="min-w-0 truncate text-muted" data-testid="current-step">
+          {step}
+        </span>
+      )}
     </span>
   );
 }

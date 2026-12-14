@@ -48,9 +48,18 @@ export const emptyView = (): SessionView => ({
 export const openQuestions = (v: SessionView) =>
   v.items.filter((i): i is Extract<Item, { kind: "question" }> => i.kind === "question" && !i.answers);
 
+/** The step the agent is on, in its own words ("Building the chart"), if it keeps a plan. */
+export const currentStep = (v: SessionView) => {
+  const t = v.tasks.find((x) => x.status === "in_progress");
+  return t ? (t.activeForm ?? t.subject) : null;
+};
+
 /** Approvals still waiting for a decision. */
 export const openApprovals = (v: SessionView) =>
   v.items.filter((i): i is Extract<Item, { kind: "approval" }> => i.kind === "approval" && !i.decision);
+
+/** The agent's checklist tools: shown in the Plan panel, not the work log. */
+const CHECKLIST_TOOLS = new Set(["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"]);
 
 /**
  * Folds one event into the view. Pure: returns a new view, or the same one if the event was
@@ -77,8 +86,8 @@ export function applyEvent(v: SessionView, env: Envelope): SessionView {
       break;
     case "tool_call": {
       const call: ToolCall = { id: e.id, name: e.name, input: e.input };
-      // AskUserQuestion is shown by its question card, not in the log.
-      if (e.name === "AskUserQuestion") break;
+      // Shown elsewhere: questions by their card, the checklist in the Plan panel.
+      if (e.name === "AskUserQuestion" || CHECKLIST_TOOLS.has(e.name)) break;
       next.items = last?.kind === "tools" ? [...items.slice(0, -1), { ...last, calls: [...last.calls, call] }] : [...items, { kind: "tools", key, calls: [call] }];
       break;
     }

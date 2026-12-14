@@ -89,7 +89,7 @@ export const defaultRules: Rule[] = [
   { tool: /^(Bash|BashOutput|KillShell|KillBash)$/, tier: "auto" },
 
   // Planning and bookkeeping tools.
-  { tool: /^(TodoWrite|Task|Agent|Skill|ExitPlanMode)$/, tier: "auto" },
+  { tool: /^(TodoWrite|TaskCreate|TaskUpdate|TaskList|TaskGet|Task|Agent|Skill|ExitPlanMode)$/, tier: "auto" },
   { tool: /^mcp__sf__(task_create|task_update|send_file|load_skill)$/, tier: "auto" },
 
   // Reading the web (Stage 11 moves fetching to the host).

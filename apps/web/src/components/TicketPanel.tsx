@@ -20,9 +20,16 @@ export function TicketPanel({ view }: { view: SessionView }) {
             </div>
             <ol className="space-y-2">
               {view.tasks.map((t) => (
-                <li key={t.id} className="flex items-start gap-2.5 text-sm">
-                  <span aria-hidden className={`mt-1 inline-block size-3 shrink-0 rounded-sm border ${t.status === "completed" ? "border-done bg-done" : t.status === "in_progress" ? "border-ink border-dashed" : "border-muted"}`} />
-                  <span className={t.status === "completed" ? "text-muted line-through decoration-rule" : t.status === "in_progress" ? "font-medium" : ""}>
+                <li key={t.id} className="flex items-start gap-2.5 text-sm" data-task-status={t.status}>
+                  {t.status === "completed" ? (
+                    <svg aria-hidden viewBox="0 0 12 12" className="mt-1 size-3 shrink-0 text-done">
+                      <path d="M2 6.5 5 9.5 10 3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  ) : (
+                    <span aria-hidden className={`mt-1 inline-block size-3 shrink-0 rounded-sm border ${t.status === "in_progress" ? "border-ink bg-[linear-gradient(90deg,var(--color-ink)_50%,transparent_50%)]" : "border-muted"}`} />
+                  )}
+                  <span className="sr-only">{t.status === "completed" ? "Done:" : t.status === "in_progress" ? "In progress:" : "To do:"}</span>
+                  <span className={t.status === "completed" ? "text-muted" : t.status === "in_progress" ? "font-medium" : ""}>
                     {t.status === "in_progress" && t.activeForm ? t.activeForm : t.subject}
                   </span>
                 </li>

@@ -74,6 +74,21 @@ describe("applyEvent", () => {
     ]);
   });
 
+  it("keeps the checklist out of the work log and knows the current step", async () => {
+    const { currentStep } = await import("./view");
+    const v = fold([
+      { type: "tool_call", id: "tw", name: "TodoWrite", input: {} },
+      { type: "tool_call", id: "tc", name: "TaskCreate", input: { subject: "x" } },
+      { type: "tool_call", id: "tu", name: "TaskUpdate", input: { taskId: "1" } },
+      { type: "task_update", tasks: [
+        { id: "1", subject: "Read the data", status: "completed" },
+        { id: "2", subject: "Build the chart", activeForm: "Building the chart", status: "in_progress" },
+      ] },
+    ]);
+    expect(v.items).toEqual([]);
+    expect(currentStep(v)).toBe("Building the chart");
+  });
+
   it("collects tasks, files, title and usage", () => {
     const v = fold([
       { type: "task_update", tasks: [{ id: "1", subject: "Read data", status: "completed" }] },

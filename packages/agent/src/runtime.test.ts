@@ -69,8 +69,17 @@ describe("runAgent", () => {
     const { prompt, options } = queryFn.mock.calls[0]![0] as unknown as { prompt: string; options: Record<string, unknown> };
     expect(prompt).toBe("go");
     expect(options).toMatchObject({ cwd: "/tmp/ws", canUseTool: allow, resume: "sdk-1", settingSources: [] });
-    expect(options.tools).toEqual(["Read", "Write", "Edit", "Bash", "Glob", "Grep", "AskUserQuestion"]);
+    expect(options.tools).toEqual(["Read", "Write", "Edit", "Bash", "Glob", "Grep", "AskUserQuestion", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"]);
     expect(String(options.systemPrompt)).toContain("/tmp/ws/outputs");
+  });
+
+  it("emits task_update when the agent's checklist changes", async () => {
+    const queryFn = fakeQuery([
+      { type: "assistant", uuid: "m", session_id: "s", parent_tool_use_id: null, message: { content: [{ type: "tool_use", id: "c1", name: "TaskCreate", input: { subject: "Read the data", description: "" } }] } },
+      { type: "user", session_id: "s", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "Task #1 created successfully: Read the data" }] } },
+    ]);
+    const evs = await collect(runAgent({ prompt: "go", cwd: "/tmp/ws", canUseTool: allow, queryFn }));
+    expect(evs.map((e) => e.type)).toEqual(["status", "tool_call", "tool_result", "task_update", "status"]);
   });
 
   it("turns a thrown error into an error status instead of crashing", async () => {
