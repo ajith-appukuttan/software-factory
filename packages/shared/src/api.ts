@@ -50,5 +50,22 @@ export const ListEventsQuery = z.object({
 export const ListEventsRes = z.object({ items: z.array(Envelope) });
 export type ListEventsRes = z.infer<typeof ListEventsRes>;
 
+export const FileInfo = z.object({
+  id: z.string(),
+  name: z.string(),
+  mime: z.string(),
+  size: z.number(),
+  kind: z.enum(["upload", "output"]),
+  note: z.string().optional(),
+  createdAt: z.string(),
+  /** Whether the server can show an in-browser preview (Office files are converted to PDF). */
+  preview: z.enum(["inline", "pdf", "none"]),
+});
+export type FileInfo = z.infer<typeof FileInfo>;
+export const UploadRes = z.object({ items: z.array(FileInfo) });
+export type UploadRes = z.infer<typeof UploadRes>;
+export const ListFilesRes = z.object({ items: z.array(FileInfo) });
+export type ListFilesRes = z.infer<typeof ListFilesRes>;
+
 export const ErrorRes = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 export type ErrorRes = z.infer<typeof ErrorRes>;

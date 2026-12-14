@@ -60,7 +60,7 @@ describe("Composer", () => {
     await userEvent.type(box, "line one{Shift>}{Enter}{/Shift}line two");
     expect(onSend).not.toHaveBeenCalled();
     await userEvent.keyboard("{Enter}");
-    expect(onSend).toHaveBeenCalledWith("line one\nline two");
+    expect(onSend).toHaveBeenCalledWith("line one\nline two", []);
     expect(box).toHaveValue("");
   });
 
@@ -151,5 +151,48 @@ describe("ApprovalCard", async () => {
     expect(screen.getByTestId("approval-decided")).toHaveTextContent("You allowed Send email in Gmail dana@acme.com");
     rerender(<ApprovalCard {...props} decision={{ allow: false, by: "timeout" }} onDecide={vi.fn()} />);
     expect(screen.getByTestId("approval-decided")).toHaveTextContent("Declined: no answer in time");
+  });
+});
+
+describe("Composer attachments", () => {
+  const file = (name: string) => new File(["hello"], name, { type: "text/plain" });
+
+  it("uploads attached files and sends their ids with the message", async () => {
+    const onSend = vi.fn(async () => {});
+    const onUpload = vi.fn(async (files: File[]) => files.map((f, i) => ({ id: `f${i}`, name: f.name, mime: "text/plain", size: 5, kind: "upload" as const, createdAt: "", preview: "inline" as const })));
+    render(<Composer onSend={onSend} onUpload={onUpload} />);
+    await userEvent.upload(screen.getByLabelText("Choose files to attach"), [file("notes.txt")]);
+    expect(await screen.findByText("notes.txt")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Message"), "Summarise{Enter}");
+    expect(onSend).toHaveBeenCalledWith("Summarise", ["f0"]);
+    expect(screen.queryByTestId("attachment")).not.toBeInTheDocument();
+  });
+
+  it("won't send while a file is still uploading, and shows failures", async () => {
+    let finish!: () => void;
+    const onUpload = vi.fn(() => new Promise<never>((_, reject) => (finish = () => reject(new Error("notes.txt is larger than 100 MB.")))));
+    const onSend = vi.fn();
+    render(<Composer onSend={onSend} onUpload={onUpload} />);
+    await userEvent.upload(screen.getByLabelText("Choose files to attach"), [file("notes.txt")]);
+    await userEvent.type(screen.getByLabelText("Message"), "go");
+    expect(screen.getByRole("button", { name: "Uploading…" })).toBeDisabled();
+    finish();
+    expect(await screen.findByText("notes.txt is larger than 100 MB.")).toBeInTheDocument();
+    expect(screen.getByText("failed")).toBeInTheDocument();
+  });
+
+  it("lets you remove an attachment", async () => {
+    const onUpload = vi.fn(async () => [{ id: "f1", name: "a.txt", mime: "text/plain", size: 5, kind: "upload" as const, createdAt: "", preview: "inline" as const }]);
+    render(<Composer onSend={vi.fn()} onUpload={onUpload} />);
+    await userEvent.upload(screen.getByLabelText("Choose files to attach"), [file("a.txt")]);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove a.txt" }));
+    expect(screen.queryByTestId("attachment")).not.toBeInTheDocument();
+  });
+});
+
+describe("parseCsv", async () => {
+  const { parseCsv } = await import("../lib/files");
+  it("handles quotes, escaped quotes, commas and CRLF", () => {
+    expect(parseCsv('a,"b, c","say ""hi"""\r\n1,2,3\n')).toEqual([["a", "b, c", 'say "hi"'], ["1", "2", "3"]]);
   });
 });

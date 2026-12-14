@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SessionStatus } from "@sf/shared";
-import type { Item } from "../state/view";
+import type { FileRef, Item } from "../state/view";
+import { FileCard } from "./FileCard";
 import { ApprovalCard } from "./ApprovalCard";
 import { Markdown } from "./Markdown";
 import { QuestionCard } from "./QuestionCard";
@@ -11,7 +12,10 @@ import { ToolLog } from "./ToolLog";
  * it leaves you there and offers a way back down.
  */
 export function MessageList(props: {
+  sessionId: string;
   items: Item[];
+  files: FileRef[];
+  onOpenFile: (fileId: string) => void;
   status: SessionStatus;
   onAnswer: (questionId: string, answers: Record<string, string>) => Promise<void>;
   onDecide: (approvalId: string, allow: boolean) => Promise<void>;
@@ -49,7 +53,7 @@ export function MessageList(props: {
         <ol className="mx-auto flex max-w-[46rem] flex-col gap-5 px-5 py-8 md:px-8">
           {items.map((item, idx) => (
             <li key={item.key}>
-              <ItemView item={item} live={live && idx === lastTools} onAnswer={props.onAnswer} onDecide={props.onDecide} />
+              <ItemView item={item} live={live && idx === lastTools} onAnswer={props.onAnswer} onDecide={props.onDecide} sessionId={props.sessionId} files={props.files} onOpenFile={props.onOpenFile} />
             </li>
           ))}
         </ol>
@@ -73,17 +77,35 @@ export function MessageList(props: {
 function ItemView(props: {
   item: Item;
   live: boolean;
+  sessionId: string;
+  files: FileRef[];
+  onOpenFile: (fileId: string) => void;
   onAnswer: (id: string, a: Record<string, string>) => Promise<void>;
   onDecide: (id: string, allow: boolean) => Promise<void>;
 }) {
   const { item, live, onAnswer, onDecide } = props;
   switch (item.kind) {
-    case "user":
+    case "user": {
+      const attached = item.attachments.map((id) => props.files.find((f) => f.id === id)).filter((f): f is FileRef => !!f);
       return (
-        <div className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-lg bg-wash px-4 py-2.5 leading-relaxed" data-testid="user-message">
-          {item.text}
+        <div className="ml-auto flex w-fit max-w-[85%] flex-col items-end gap-1.5">
+          {attached.length > 0 && (
+            <ul className="flex flex-wrap justify-end gap-1.5">
+              {attached.map((f) => (
+                <li key={f.id}>
+                  <button type="button" onClick={() => props.onOpenFile(f.id)} className="rounded-md border border-rule bg-panel px-2.5 py-1 text-sm hover:border-ink" data-testid="attached-file">
+                    {f.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="whitespace-pre-wrap rounded-lg bg-wash px-4 py-2.5 leading-relaxed" data-testid="user-message">
+            {item.text}
+          </div>
         </div>
       );
+    }
     case "assistant":
       return (
         <div data-testid="assistant-message">
@@ -97,19 +119,10 @@ function ItemView(props: {
     case "approval":
       return <ApprovalCard action={item.action} target={item.target} detail={item.detail} decision={item.decision} onDecide={(allow) => onDecide(item.id, allow)} />;
     case "file":
-      return (
-        <div className="flex items-center gap-3 rounded-md border border-rule bg-panel px-4 py-3 text-sm">
-          <span className="font-medium">{item.name}</span>
-          <span className="text-muted">{formatBytes(item.size)}</span>
-        </div>
-      );
+      return <FileCard sessionId={props.sessionId} id={item.id} name={item.name} mime={item.mime} size={item.size} note={item.note} onOpen={() => props.onOpenFile(item.id)} />;
     case "notice":
       return <p className={`text-sm ${item.tone === "error" ? "text-fail" : "text-muted"}`} role={item.tone === "error" ? "alert" : undefined}>{item.text}</p>;
   }
 }
 
-export function formatBytes(n: number) {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / 1024 ** 2).toFixed(1)} MB`;
-}
+export { formatBytes } from "../lib/files";

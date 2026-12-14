@@ -1,8 +1,11 @@
-import type { SessionView } from "../state/view";
-import { formatBytes } from "./MessageList";
+import { fileUrl } from "../lib/api";
+import { formatBytes, typeLabel } from "../lib/files";
+import type { FileRef, SessionView } from "../state/view";
 
 /** The job ticket: the agent's plan and what it has produced. */
-export function TicketPanel({ view }: { view: SessionView }) {
+export function TicketPanel({ view, sessionId, onOpenFile }: { view: SessionView; sessionId?: string; onOpenFile?: (id: string) => void }) {
+  const outputs = view.files.filter((f) => f.kind === "output");
+  const uploads = view.files.filter((f) => f.kind === "upload");
   const done = view.tasks.filter((t) => t.status === "completed").length;
   return (
     <div className="flex flex-col gap-8 p-5" data-testid="ticket">
@@ -42,16 +45,12 @@ export function TicketPanel({ view }: { view: SessionView }) {
       <section aria-labelledby="files-h">
         <h2 id="files-h" className="mb-3 text-sm font-semibold">Files</h2>
         {view.files.length === 0 ? (
-          <p className="text-sm text-muted">Finished files appear here.</p>
+          <p className="text-sm text-muted">Finished files appear here. Attach your own with the message box.</p>
         ) : (
-          <ul className="space-y-1.5">
-            {view.files.map((f) => (
-              <li key={f.id} className="flex items-baseline justify-between gap-2 text-sm">
-                <span className="truncate font-medium">{f.name}</span>
-                <span className="shrink-0 text-xs text-muted">{formatBytes(f.size)}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-4">
+            <FileList title="From the agent" files={outputs} sessionId={sessionId} onOpen={onOpenFile} />
+            <FileList title="Your files" files={uploads} sessionId={sessionId} onOpen={onOpenFile} />
+          </div>
         )}
       </section>
 
@@ -61,6 +60,30 @@ export function TicketPanel({ view }: { view: SessionView }) {
           {view.usage.costUsd > 0 && <>, about ${view.usage.costUsd.toFixed(view.usage.costUsd < 0.1 ? 3 : 2)}</>}
         </p>
       )}
+    </div>
+  );
+}
+
+function FileList({ title, files, sessionId, onOpen }: { title: string; files: FileRef[]; sessionId?: string; onOpen?: (id: string) => void }) {
+  if (files.length === 0) return null;
+  return (
+    <div>
+      <h3 className="mb-1.5 text-xs text-muted">{title}</h3>
+      <ul className="space-y-0.5">
+        {files.map((f) => (
+          <li key={f.id} className="group flex items-center gap-2 text-sm">
+            <button type="button" onClick={() => onOpen?.(f.id)} className="min-w-0 flex-1 truncate rounded px-1 py-0.5 text-left font-medium hover:bg-wash" title={`Preview ${f.name}`}>
+              {f.name}
+            </button>
+            <span className="shrink-0 text-xs text-muted">{typeLabel(f.mime, f.name)}, {formatBytes(f.size)}</span>
+            {sessionId && (
+              <a href={fileUrl(sessionId, f.id)} download={f.name} aria-label={`Download ${f.name}`} className="shrink-0 rounded px-1 text-muted hover:text-ink">
+                ↓
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

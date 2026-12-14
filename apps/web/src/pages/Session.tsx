@@ -2,10 +2,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Composer } from "../components/Composer";
+import { FilePreview } from "../components/FilePreview";
 import { MessageList } from "../components/MessageList";
 import { StatusBadge, statusLabel } from "../components/StatusBadge";
 import { TicketPanel } from "../components/TicketPanel";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, uploadFiles } from "../lib/api";
 import { useSessionStream } from "../state/store";
 import { currentStep, openApprovals, openQuestions } from "../state/view";
 
@@ -16,6 +17,8 @@ export function Session() {
   const detail = useQuery({ queryKey: ["session", id], queryFn: () => api.getSession(id!), enabled: !!id, retry: false });
   const { view, conn } = useSessionStream(id);
   const [tab, setTab] = useState<"log" | "ticket">("log");
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const previewFile = previewId ? view.files.find((f) => f.id === previewId) : undefined;
 
   const title = view.title ?? detail.data?.title ?? "Untitled task";
   const status = view.lastSeq > 0 ? view.status : (detail.data?.status ?? "idle");
@@ -76,6 +79,9 @@ export function Session() {
             <div className="flex-1" />
           ) : (
             <MessageList
+              sessionId={id!}
+              files={view.files}
+              onOpenFile={setPreviewId}
               items={view.items}
               status={status}
               onAnswer={(qid, answers) => api.answer(id!, qid, { answers })}
@@ -84,7 +90,8 @@ export function Session() {
           )}
           <div className="mx-auto w-full max-w-[46rem] px-5 pb-5 md:px-8">
             <Composer
-              onSend={(text) => api.send(id!, { text, attachments: [] })}
+              onSend={(text, attachments) => api.send(id!, { text, attachments })}
+              onUpload={(files, onProgress) => uploadFiles(id!, files, onProgress)}
               placeholder={live ? "Add to the task while it's working" : "Ask for changes or a follow-up"}
               hint={
                 waitingOn === "approval" ? "Allow or decline the action above so the agent can continue."
@@ -95,13 +102,15 @@ export function Session() {
           </div>
         </div>
         <div className={`min-h-0 flex-1 overflow-y-auto md:hidden ${tab === "ticket" ? "block" : "hidden"}`}>
-          <TicketPanel view={view} />
+          <TicketPanel view={view} sessionId={id} onOpenFile={setPreviewId} />
         </div>
       </div>
 
       <aside className="hidden w-72 shrink-0 overflow-y-auto border-l border-rule bg-paper md:block lg:w-80" aria-label="Plan and files">
-        <TicketPanel view={view} />
+        <TicketPanel view={view} sessionId={id} onOpenFile={setPreviewId} />
       </aside>
+
+      {previewFile && <FilePreview sessionId={id!} file={previewFile} onClose={() => setPreviewId(null)} />}
 
       <div aria-live="polite" className="sr-only">{statusLabel(status)}</div>
     </div>

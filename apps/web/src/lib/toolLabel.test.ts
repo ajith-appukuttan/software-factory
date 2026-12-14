@@ -7,6 +7,7 @@ describe("toolLabel", () => {
     expect(toolLabel("Bash", { command: "python a.py\necho done" })).toEqual({ verb: "Ran", target: "python a.py" });
     expect(toolLabel("mcp__gmail__search_threads", {})).toEqual({ verb: "Used gmail", target: "search threads" });
     expect(toolLabel("Mystery", {})).toEqual({ verb: "Used Mystery" });
+    expect(toolLabel("mcp__sf__send_file", { path: "outputs/report.docx" })).toEqual({ verb: "Sent", target: "outputs/report.docx" });
   });
   it("handles a local workspace path from the process sandbox", () => {
     expect(toolLabel("Read", { file_path: "/tmp/data/sandboxes/s_1/workspace/uploads/a.csv" }).target).toBe("uploads/a.csv");

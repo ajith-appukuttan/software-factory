@@ -2,8 +2,10 @@ import path from "node:path";
 import { PassThrough, type Writable } from "node:stream";
 import Docker from "dockerode";
 import * as tar from "tar-fs";
+import tarStream from "tar-stream";
 import { RunnerConnection } from "./connection";
-import { assertSafeId, type Sandbox, type SandboxDriver, type StartOptions } from "./types";
+import { createWriteStream } from "node:fs";
+import { assertOutputPath, assertSafeId, type Sandbox, type SandboxDriver, type StartOptions } from "./types";
 
 export interface DockerDriverOptions {
   image: string;
@@ -132,6 +134,30 @@ export class DockerDriver implements SandboxDriver {
           });
           archive.pipe(ex).on("finish", resolve).on("error", reject);
           archive.on("error", reject);
+        });
+      },
+      getFile: async (rel, localPath) => {
+        assertOutputPath(rel);
+        const archive = await container.getArchive({ path: path.posix.join(WORKSPACE, rel) }).catch((err: { statusCode?: number }) => {
+          throw err.statusCode === 404 ? new Error(`not a deliverable file: ${rel} (not found)`) : err;
+        });
+        // The archive holds exactly one entry; take it only if it's a regular file.
+        await new Promise<void>((resolve, reject) => {
+          const ex = tarStream.extract();
+          let found = false;
+          ex.on("entry", (header, stream, next) => {
+            if (found || header.type !== "file") {
+              stream.resume();
+              stream.on("end", next);
+              return;
+            }
+            found = true;
+            stream.pipe(createWriteStream(localPath)).on("finish", next).on("error", reject);
+          });
+          ex.on("finish", () => (found ? resolve() : reject(new Error(`not a deliverable file: ${rel}`))));
+          ex.on("error", reject);
+          archive.on("error", reject);
+          archive.pipe(ex);
         });
       },
       stop: async () => {

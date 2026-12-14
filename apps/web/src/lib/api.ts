@@ -1,6 +1,6 @@
 import {
-  HealthRes, ListEventsRes, ListSessionsRes, SessionDetail, SessionSummary,
-  type AnswerReq, type SendMessageReq,
+  HealthRes, ListEventsRes, ListFilesRes, ListSessionsRes, SessionDetail, SessionSummary, UploadRes,
+  type AnswerReq, type FileInfo, type SendMessageReq,
 } from "@sf/shared";
 import type { z } from "zod";
 
@@ -43,6 +43,36 @@ export const api = {
   approve: (id: string, approvalId: string, allow: boolean) => callVoid("POST", `/sessions/${id}/approvals/${approvalId}`, { allow }),
   answer: (id: string, questionId: string, body: AnswerReq) => callVoid("POST", `/sessions/${id}/answers/${questionId}`, body),
 };
+
+/** Where a file can be downloaded, or viewed in the browser (inline). */
+export const fileUrl = (sessionId: string, fileId: string, inline = false) => `${BASE}/sessions/${sessionId}/files/${fileId}${inline ? "?inline=1" : ""}`;
+export const previewPdfUrl = (sessionId: string, fileId: string) => `${BASE}/sessions/${sessionId}/files/${fileId}/preview.pdf`;
+
+export const listFiles = (sessionId: string) => call(ListFilesRes, "GET", `/sessions/${sessionId}/files`);
+
+/** Uploads files with progress (fetch can't report upload progress, so this uses XHR). */
+export function uploadFiles(sessionId: string, files: File[], onProgress?: (fraction: number) => void): Promise<FileInfo[]> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const fd = new FormData();
+    for (const f of files) fd.append("file", f, f.name);
+    xhr.open("POST", `${BASE}/sessions/${sessionId}/uploads`);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+    xhr.onload = () => {
+      let body: unknown = null;
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        /* not JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(UploadRes.parse(body).items);
+      const err = (body as { error?: { code: string; message: string } } | null)?.error;
+      reject(new ApiError(xhr.status, err?.code ?? "http_error", err?.message ?? `Upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new ApiError(0, "network", "Upload failed: can't reach the server."));
+    xhr.send(fd);
+  });
+}
 
 export function streamUrl(id: string, after: number): string {
   const base = BASE.startsWith("http") ? BASE.replace(/^http/, "ws") : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASE}`;

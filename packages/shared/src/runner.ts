@@ -34,6 +34,8 @@ export const RunnerMsg = z.discriminatedUnion("t", [
   z.object({ t: z.literal("event"), event: AgentEvent }),
   z.object({ t: z.literal("permission_request"), reqId: z.string(), tool: z.string(), input: z.record(z.string(), z.unknown()) }),
   z.object({ t: z.literal("sdk_session"), sdkSessionId: z.string() }),
+  /** The agent delivered a file (send_file). path is relative to the workspace, under outputs/. */
+  z.object({ t: z.literal("file_ready"), path: z.string(), note: z.string().optional() }),
   /** The current run finished. The runner stays up for follow-up messages until stdin closes. */
   z.object({ t: z.literal("exit"), reason: z.enum(["done", "stopped", "error"]), error: z.string().optional() }),
 ]);

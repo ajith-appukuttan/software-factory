@@ -126,6 +126,18 @@ describe.skipIf(!IMAGE)("docker sandbox (integration)", () => {
     expect((await exec(["cat", "/workspace/uploads/data.csv"])).out).toBe("a,b\n1,2\n");
   }, 120_000);
 
+  it("copies out a delivered file, and refuses links and paths outside outputs/", async () => {
+    await exec(["sh", "-c", "echo 'final report' > /workspace/outputs/report.md"]);
+    await exec(["node", "-e", "require('fs').symlinkSync('/etc/passwd', '/workspace/outputs/link.txt')"]);
+    const dest = path.join(tmp, "report-copy.md");
+    await sb.getFile("outputs/report.md", dest);
+    expect(await readFile(dest, "utf8")).toBe("final report\n");
+    await expect(sb.getFile("outputs/link.txt", path.join(tmp, "link"))).rejects.toThrow(/not a deliverable/);
+    await expect(sb.getFile("outputs/missing.md", path.join(tmp, "m"))).rejects.toThrow(/not a deliverable.*not found/);
+    await expect(sb.getFile("uploads/data.csv", path.join(tmp, "x"))).rejects.toThrow(/not a deliverable/);
+    await expect(sb.getFile("outputs/../uploads/data.csv", path.join(tmp, "x"))).rejects.toThrow(/not a deliverable/);
+  });
+
   it("refuses paths outside the workspace", async () => {
     await expect(sb.putFiles(tmp, "../etc")).rejects.toThrow(/outside workspace/);
     await expect(sb.getFiles("../../etc", tmp)).rejects.toThrow(/outside workspace/);

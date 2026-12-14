@@ -18,7 +18,8 @@ in a sandbox, asks before risky steps, and hands back finished files.
 | 05 React chat UI | ✅ Sessions, live work log, questions, plan and files panel, mobile layout; browser-tested |
 | 06 Permission engine and approval cards | ✅ Every tool call checked; approvals in the UI and terminal; audit log; red-team evals |
 | 07 Task list panel | ✅ The agent's plan, live in the Plan panel and header; tracked from the SDK's task tools |
-| 08 Files: uploads, delivery, preview | Next |
+| 08 Files: uploads, delivery, preview | ✅ Attach files, agent sends files back, previews (incl. Office via LibreOffice), downloads |
+| 09 Persistence | Next |
 
 ## Layout
 
@@ -73,6 +74,9 @@ pnpm --filter @sf/server smoke "Create outputs/hello.txt"      # in another term
 | `POST` | `/sessions/:id/stop` | Stop the current run |
 | `POST` | `/sessions/:id/answers/:questionId` | Answer the agent's question (`{ answers: { "<question>": "<answer>" } }`) |
 | `GET` | `/sessions/:id/events?after=N` | Events after number N |
+| `POST` | `/sessions/:id/uploads` | Upload files (multipart, 100 MB each, 1 GB per task); attach their ids to a message |
+| `GET` | `/sessions/:id/files` · `/sessions/:id/files/:fileId` | List · download (`?inline=1` to view safe types) |
+| `GET` | `/sessions/:id/files/:fileId/preview.pdf` | PDF preview of an Office file (needs LibreOffice) |
 | `WS` | `/sessions/:id/stream?after=N` | Events after N, then live; reconnect with the last number you saw |
 
 Sessions are kept in memory until Stage 09.

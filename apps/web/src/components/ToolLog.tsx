@@ -40,9 +40,10 @@ function ToolRow({ call, live }: { call: ToolCall; live: boolean }) {
       >
         <RowMark state={state} />
         <span className={`shrink-0 ${state === "blocked" ? "text-muted line-through decoration-rule" : ""}`}>{shownVerb}</span>
+        {target && " "}
         {target && <span className={`min-w-0 truncate ${isCodeTarget(call.name) ? "font-mono text-[0.8125rem]" : "font-medium"} ${state === "blocked" ? "text-muted line-through decoration-rule" : ""}`}>{target}</span>}
-        {state === "failed" && <span className="shrink-0 text-fail">failed</span>}
-        {state === "blocked" && <span className="shrink-0 text-muted">not run</span>}
+        {state === "failed" && <span className="shrink-0 text-fail"> failed</span>}
+        {state === "blocked" && <span className="shrink-0 text-muted"> not run</span>}
       </button>
       {open && (
         <div className="mb-2 ml-5 mt-1 space-y-2 text-xs">

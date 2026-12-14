@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Writable } from "node:stream";
 import { runAgent, TaskTracker, type CanUseTool, type RunAgentOptions } from "@sf/agent";
 import { HostMsg, encodeLine, readLines, type AgentEvent, type RunConfig, type RunnerMsg } from "@sf/shared";
+import { runnerTools } from "./tools/sendFile";
 
 export const RUNNER_VERSION = "0.1.0";
 
@@ -35,6 +36,7 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
   let config: RunConfig = {};
   // One checklist per sandbox, so the plan carries across follow-up turns.
   const tasks = new TaskTracker();
+  const tools = runnerTools({ workspace: cwd, onFileReady: (p, note) => send({ t: "file_ready", path: p, ...(note ? { note } : {}) }) });
   let sdkSession: string | undefined;
   // In an object so TypeScript doesn't narrow it away: the run's own closure clears it.
   const state: { current: { abort: AbortController; done: Promise<void> } | null } = { current: null };
@@ -66,6 +68,7 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
           workspaceLabel: config.workspaceLabel ?? cwd,
           signal: abort.signal,
           tasks,
+          mcpServers: { sf: tools },
           onSession: (id) => {
             if (id !== sdkSession) {
               sdkSession = id;

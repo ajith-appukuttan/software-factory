@@ -70,6 +70,7 @@ function script(body: Record<string, unknown>): FakeReply {
         },
       },
     }),
+    () => ({ toolUse: { name: "mcp__sf__send_file", input: { path: "outputs/project_update.md", note: `Weekly update for ${audience.toLowerCase()}` } } }),
     () => mark(1, "completed"),
     () => mark(2, "in_progress"),
     () => ({ toolUse: { name: "Bash", input: { command: "rm -f uploads/old_draft.md" } } }),
@@ -81,10 +82,11 @@ function script(body: Record<string, unknown>): FakeReply {
   const n = step(body);
   if (n < steps.length) return steps[n]!();
 
+  const hadNotes = /meeting_notes\.md[\s\S]*?"tool_result"(?:(?!"tool_result")[\s\S])*?"is_error":false/.test(msgs) || /\[Attached: [^\]]*meeting_notes/.test(msgs);
   const declined = /Declined|Cancelled/.test(msgs.match(/rm -f uploads\/old_draft\.md[\s\S]*?tool_result[\s\S]*?"content":"([^"]*)/)?.[1] ?? "");
   if (process.env.FAKE_DEBUG) console.log("draft deletion declined:", declined);
   return {
-    text: `I couldn't find meeting notes in your uploads, so I worked from what I had and wrote the update for **${audience.toLowerCase()}**.\n\n**What's in it**\n\n- Budget approved at $240,000\n- Launch moves to **March 3, 2027**\n- Two risks, each with a mitigation\n\n| Section | Length |\n|---|---|\n| Summary | 2 lines |\n| Risks | table, 2 rows |\n\nIt's saved as \`outputs/project_update.md\`. ${declined ? "I kept your old draft, as you asked." : "I removed the old draft from your uploads."} Upload your notes and I'll fill in the details.`,
+    text: `${hadNotes ? "I used your meeting notes" : "I couldn't find meeting notes in your uploads, so I worked from what I had"} and wrote the update for **${audience.toLowerCase()}**.\n\n**What's in it**\n\n- Budget approved at $240,000\n- Launch moves to **March 3, 2027**\n- Two risks, each with a mitigation\n\n| Section | Length |\n|---|---|\n| Summary | 2 lines |\n| Risks | table, 2 rows |\n\nI've sent it to you as \`project_update.md\`. ${declined ? "I kept your old draft, as you asked." : "I removed the old draft from your uploads."}${hadNotes ? "" : " Upload your notes and I'll fill in the details."}`,
   };
 }
 

@@ -15,6 +15,8 @@ export function toolLabel(name: string, input: unknown): { verb: string; target?
       return { verb: "Looked for files", target: typeof i.pattern === "string" ? i.pattern : undefined };
     case "Grep":
       return { verb: "Searched for", target: typeof i.pattern === "string" ? i.pattern : undefined };
+    case "mcp__sf__send_file":
+      return { verb: "Sent", target: file(i.path) };
     case "AskUserQuestion":
       return { verb: "Asked you a question" };
     case "WebSearch":

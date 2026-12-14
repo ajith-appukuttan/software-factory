@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
-import { cp, mkdir, rm } from "node:fs/promises";
+import { copyFile, cp, lstat, mkdir, realpath, rm } from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { RunnerConnection } from "./connection";
-import { assertSafeId, type Sandbox, type SandboxDriver, type StartOptions } from "./types";
+import { assertOutputPath, assertSafeId, type Sandbox, type SandboxDriver, type StartOptions } from "./types";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const RUNNER_MAIN = path.join(REPO_ROOT, "sandbox/runner/src/main.ts");
@@ -57,6 +57,13 @@ export class ProcessDriver implements SandboxDriver {
       workspacePath: ws,
       putFiles: (localDir, dest) => cp(localDir, path.join(ws, dest), { recursive: true }),
       getFiles: (src, localDir) => cp(path.join(ws, src), localDir, { recursive: true }),
+      getFile: async (rel, localPath) => {
+        assertOutputPath(rel);
+        const outputs = await realpath(path.join(ws, "outputs"));
+        const real = await realpath(path.join(ws, rel));
+        if (!real.startsWith(`${outputs}${path.sep}`) || !(await lstat(real)).isFile()) throw new Error(`not a deliverable file: ${rel}`);
+        await copyFile(real, localPath);
+      },
       stop: async () => {
         conn.end();
         const t = setTimeout(() => child.kill("SIGKILL"), 10_000);

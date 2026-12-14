@@ -12,6 +12,8 @@ export function errorHandler(err: Error & { statusCode?: number; code?: string }
   }
   if (err instanceof NotFoundError) return reply.code(404).send({ error: { code: "not_found", message: err.message } });
   if (err instanceof ConflictError) return reply.code(409).send({ error: { code: "conflict", message: err.message } });
+  if (err.code === "FST_REQ_FILE_TOO_LARGE" || err.code === "FST_FILES_LIMIT") return reply.code(413).send({ error: { code: "too_large", message: err.message } });
+  if (err.code === "FST_INVALID_MULTIPART_CONTENT_TYPE") return reply.code(400).send({ error: { code: "invalid_request", message: "Send files as multipart/form-data." } });
   if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: { code: err.code ?? "bad_request", message: err.message } });
   req.log.error(err);
   return reply.code(500).send({ error: { code: "internal", message: "Something went wrong" } });

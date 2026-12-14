@@ -92,13 +92,16 @@ describe("applyEvent", () => {
   it("collects tasks, files, title and usage", () => {
     const v = fold([
       { type: "task_update", tasks: [{ id: "1", subject: "Read data", status: "completed" }] },
-      { type: "file", id: "f1", name: "chart.png", mime: "image/png", size: 1234 },
+      { type: "file", id: "f1", name: "chart.png", mime: "image/png", size: 1234, kind: "output" },
+      { type: "file", id: "f2", name: "data.csv", mime: "text/csv", size: 10, kind: "upload" },
       { type: "session_updated", title: "Sales chart" },
       { type: "usage", inputTokens: 100, outputTokens: 10, costUsd: 0.01 },
       { type: "usage", inputTokens: 50, outputTokens: 5, costUsd: 0.005 },
     ]);
     expect(v.tasks).toHaveLength(1);
-    expect(v.files.map((f) => f.name)).toEqual(["chart.png"]);
+    expect(v.files.map((f) => [f.name, f.kind])).toEqual([["chart.png", "output"], ["data.csv", "upload"]]);
+    // Only deliveries get a card in the log; uploads show on their message.
+    expect(v.items.filter((i) => i.kind === "file").map((i) => (i as { name: string }).name)).toEqual(["chart.png"]);
     expect(v.title).toBe("Sales chart");
     expect(v.usage).toEqual({ inputTokens: 150, outputTokens: 15, costUsd: 0.015 });
   });

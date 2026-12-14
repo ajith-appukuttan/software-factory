@@ -1,4 +1,4 @@
-import { query, type CanUseTool, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { query, type CanUseTool, type McpServerConfig, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent } from "@sf/shared";
 import { buildSystemPrompt } from "./systemPrompt";
 import { TaskTracker } from "./tasks";
@@ -22,6 +22,8 @@ export interface RunAgentOptions {
   model?: string;
   maxTurns?: number;
   signal?: AbortSignal;
+  /** Extra tools, as SDK MCP servers (e.g. the runner's send_file). Named mcp__<server>__<tool>. */
+  mcpServers?: Record<string, McpServerConfig>;
   /** Follows the agent's checklist. Pass the same one to every turn of a session. */
   tasks?: TaskTracker;
   /** Called once with the SDK's session id, so a later run can resume it. */
@@ -48,6 +50,7 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
         model: opts.model ?? (process.env.MODEL_MAIN || undefined),
         systemPrompt: buildSystemPrompt({ workspace: opts.workspaceLabel ?? opts.cwd }),
         tools: AGENT_TOOLS,
+        mcpServers: opts.mcpServers,
         canUseTool: opts.canUseTool,
         resume: opts.resume,
         maxTurns: opts.maxTurns ?? 100,

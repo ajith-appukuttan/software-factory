@@ -18,6 +18,11 @@ export interface Sandbox {
   putFiles(localDir: string, dest: string): Promise<void>;
   /** Copies a workspace folder (relative to /workspace) into a local folder. */
   getFiles(src: string, localDir: string): Promise<void>;
+  /**
+   * Copies one delivered file (relative to /workspace, under outputs/) to a local path.
+   * Refuses anything that isn't a regular file inside outputs/, whatever the runner said.
+   */
+  getFile(rel: string, localPath: string): Promise<void>;
   /** Stops the runner and its container. Workspace files are kept. */
   stop(): Promise<void>;
 }
@@ -27,6 +32,12 @@ export interface SandboxDriver {
   start(sessionId: string, opts: StartOptions): Promise<Sandbox>;
   /** Deletes a session's workspace for good. */
   destroy(sessionId: string): Promise<void>;
+}
+
+/** A delivered file's path must be a plain relative path under outputs/. */
+export function assertOutputPath(rel: string) {
+  const norm = rel.split("\\").join("/");
+  if (!/^outputs\/[^\0]+$/.test(norm) || norm.split("/").some((p) => p === ".." || p === "")) throw new Error(`not a deliverable path: ${rel}`);
 }
 
 /** Session ids become container and volume names, so keep them to a safe alphabet. */

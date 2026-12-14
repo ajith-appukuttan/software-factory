@@ -136,6 +136,38 @@ E2E: upload CSV → "make an Excel model with a chart" → `.xlsx` card → prev
 - **Storage growth:** keep sizes on the session; add per-user quotas in Stage 16.
 - **Malicious uploads:** never execute or render them on the API origin; only inside the sandbox or the separate files origin.
 
+## As built
+
+- **`send_file` is a real SDK tool.** The runner serves it in-process with `createSdkMcpServer` as
+  `mcp__sf__send_file` (checked first with an experiment: it's offered next to the built-ins and goes through
+  `canUseTool`). It resolves symlinks and only accepts regular files under `outputs/`, up to 400 MB, then sends
+  `{ t: "file_ready", path, note }` to the host.
+- **The host doesn't trust the runner.** `Sandbox.getFile` re-checks the path (`outputs/…`, no `..`) and copies only
+  a regular file: a real-path check in the process driver, and in the Docker driver only a tar entry of type `file`
+  (links are refused; Docker's 404 becomes "not a deliverable file").
+- **Store:** `apps/server/src/files/store.ts`, with bytes on disk under `DATA_DIR/files/<session>/<file>` (they outlive the
+  sandbox), and records in memory until Stage 09. Names are made safe (`sanitizeName`) and unique
+  (`report (2).csv`); types come from magic bytes first (`file-type`), then the extension for text formats.
+- **Uploads:** one request per file from the UI (each with its own progress and error); 100 MB per file, 1 GB per task.
+  The server copies uploads into the sandbox's `uploads/` (starting it if needed) and announces each as a
+  `file` event with `kind: "upload"`. Attachments on a message are named for the agent:
+  `[Attached: uploads/notes.md (Markdown, 7 B)]`.
+- **Serving files safely:** every file is sent with `nosniff` and `Content-Security-Policy: sandbox`; downloads are
+  `application/octet-stream`; `?inline=1` only for images, PDF, audio, video and text, and text is always served as
+  `text/plain`. HTML is never shown inline. That made a separate files origin unnecessary for now.
+- **Office previews:** `PdfConverter` runs LibreOffice headless, one at a time, with a throwaway profile and a 90-second
+  limit, and caches the PDF next to the file. It runs **on the API host**, which parses untrusted files there;
+  before production, move conversion into a sandbox container (the sandbox image already has LibreOffice).
+- **UI:** "Attach files", drag and drop, and paste in the message box (on the home page, attaching creates the task
+  first); chips with progress; uploads show on their message, deliveries as a card (Open / Download) in the log;
+  the panel lists "From the agent" and "Your files"; a preview drawer shows images, PDFs, Office (via PDF), CSV as
+  a table, Markdown rendered, text, audio and video.
+- **Fixes found on the way:** server shutdown hung on unread responses (now `forceCloseConnections`); log rows had no
+  real space between words (screen readers and copy-paste read "Readuploads/…").
+- **Tests:** type detection and names; upload, attach, download headers, refusals; delivery through the real runner
+  and SDK, including a refused `uploads/` path and a Word → PDF preview; Docker copy-out with a symlink refused;
+  browser test: attach on the home page, delivered file card, preview, download.
+
 ## Next
 
 [Stage 09: Persistence](./09-persistence.md)

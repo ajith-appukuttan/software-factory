@@ -12,16 +12,22 @@ test("hand off a task, answer the agent's question, get the result", async ({ pa
   await expect(page.getByRole("heading", { name: "What should we work on?" })).toBeVisible();
   await snap(page, "1-home");
 
+  // Attach the notes before the first message.
+  await page.getByLabel("Choose files to attach").setInputFiles({ name: "meeting_notes.md", mimeType: "text/markdown", buffer: Buffer.from("# Atlas sync\n\n- Budget approved: $240,000\n- Launch: March 3, 2027\n") });
+  await expect(page.getByTestId("attachment")).toContainText("meeting_notes.md");
+  await expect(page.getByTestId("attachment")).not.toContainText("%");
   await page.getByLabel("Message").fill("Turn my meeting notes into a one-page update");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/s\/s_/);
+  await expect(page.getByTestId("attached-file")).toHaveText("meeting_notes.md");
 
   // The agent works, fails to find the notes, then asks a question.
   const question = page.getByTestId("question-card");
   await expect(question).toBeVisible();
   await expect(page.locator("[data-status=waiting]:visible").first()).toBeVisible();
   await expect(page).toHaveTitle(/Waiting for you/);
-  await expect(page.getByTestId("tool-log").first()).toContainText("failed");
+  await expect(page.getByTestId("tool-log").first()).toContainText("Read uploads/meeting_notes.md");
+  await expect(page.getByTestId("tool-log").first()).not.toContainText("failed");
   // The agent's plan, kept with TaskCreate / TaskUpdate, shows in the Plan panel (a tab on phones).
   if (!isMobile) {
     const ticket = page.getByRole("complementary", { name: "Plan and files" });
@@ -47,8 +53,25 @@ test("hand off a task, answer the agent's question, get the result", async ({ pa
   // It finishes and reports back in markdown.
   await expect(page.locator("[data-status=done]:visible").first()).toBeVisible();
   const reply = page.getByTestId("assistant-message").last();
+  await expect(reply).toContainText("I used your meeting notes");
   await expect(reply).toContainText("whole team");
   await expect(reply).toContainText("I kept your old draft");
+
+  // The agent delivered a file: a card in the log, listed in the panel, previewable and downloadable.
+  const card = page.getByTestId("file-card");
+  await expect(card).toContainText("project_update.md");
+  await expect(card).toContainText("Weekly update for whole team");
+  const href = await card.getByRole("link", { name: "Download" }).getAttribute("href");
+  const dl = await page.request.get(href!);
+  expect(dl.status()).toBe(200);
+  expect(await dl.text()).toContain("# Project Atlas: weekly update");
+  await card.getByRole("button", { name: "Open" }).click();
+  const preview = page.getByTestId("file-preview");
+  await expect(preview.getByRole("heading", { name: "Project Atlas: weekly update" })).toBeVisible();
+  await expect(preview.locator("table")).toBeVisible();
+  await snap(page, "3b-preview");
+  await page.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
   await expect(reply.locator("table")).toBeVisible();
   await expect(page.getByTestId("tool-log").last()).toContainText("wc -w outputs/project_update.md");
   await expect(page.getByTestId("message-list")).not.toContainText("TaskCreate");

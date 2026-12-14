@@ -13,7 +13,7 @@ export type Item =
   | { kind: "tools"; key: string; calls: ToolCall[] }
   | { kind: "question"; key: string; id: string; questions: Question[]; answers?: Record<string, string> }
   | { kind: "approval"; key: string; id: string; action: string; target: string; detail: string; decision?: { allow: boolean; by: "user" | "timeout" | "stopped" } }
-  | { kind: "file"; key: string; id: string; name: string; mime: string; size: number }
+  | { kind: "file"; key: string; id: string; name: string; mime: string; size: number; note?: string }
   | { kind: "notice"; key: string; tone: "error" | "info"; text: string };
 
 export interface FileRef {
@@ -21,6 +21,8 @@ export interface FileRef {
   name: string;
   mime: string;
   size: number;
+  kind: "upload" | "output";
+  note?: string;
 }
 
 /** Everything the session screen shows, derived only from the event stream. */
@@ -107,8 +109,9 @@ export function applyEvent(v: SessionView, env: Envelope): SessionView {
       next.items = items.map((i) => (i.kind === "approval" && i.id === e.id ? { ...i, decision: { allow: e.allow, by: e.by } } : i));
       break;
     case "file":
-      next.items = [...items, { kind: "file", key, id: e.id, name: e.name, mime: e.mime, size: e.size }];
-      next.files = [...v.files, { id: e.id, name: e.name, mime: e.mime, size: e.size }];
+      // Uploads show as chips on the message they came with; deliveries get a card in the log.
+      if (e.kind === "output") next.items = [...items, { kind: "file", key, id: e.id, name: e.name, mime: e.mime, size: e.size, note: e.note }];
+      next.files = [...v.files, { id: e.id, name: e.name, mime: e.mime, size: e.size, kind: e.kind, note: e.note }];
       break;
     case "task_update":
       next.tasks = e.tasks;

@@ -1,8 +1,12 @@
 import Fastify, { type FastifyServerOptions } from "fastify";
 import cors from "@fastify/cors";
+import multipart from "@fastify/multipart";
 import websocket from "@fastify/websocket";
 import type { HealthRes } from "@sf/shared";
 import type { EventBus } from "./events/bus";
+import { PdfConverter } from "./files/convert";
+import type { FileStore } from "./files/store";
+import { fileRoutes } from "./routes/files";
 import { sessionRoutes } from "./routes/sessions";
 import { streamRoutes } from "./routes/stream";
 import { errorHandler } from "./routes/validate";
@@ -19,11 +23,14 @@ declare module "fastify" {
 export interface AppServices {
   sessions: SessionService;
   bus: EventBus;
+  files?: FileStore;
+  converter?: PdfConverter;
 }
 
 /** Builds the API app without starting it, so tests can use app.inject(). */
 export async function buildApp(opts: FastifyServerOptions = {}, services?: AppServices) {
-  const app = Fastify({ bodyLimit: 2 * 1024 * 1024, ...opts });
+  // On shutdown, close every connection: a slow download or a stuck client must not hold up a restart.
+  const app = Fastify({ bodyLimit: 2 * 1024 * 1024, forceCloseConnections: true, ...opts });
   await app.register(cors, { origin: process.env.WEB_ORIGIN ?? true });
   app.setErrorHandler(errorHandler);
 
@@ -37,9 +44,11 @@ export async function buildApp(opts: FastifyServerOptions = {}, services?: AppSe
 
   if (services) {
     await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
+    await app.register(multipart);
     await app.register(async (scope) => {
       sessionRoutes(scope, services);
       streamRoutes(scope, services);
+      if (services.files) fileRoutes(scope, { sessions: services.sessions, files: services.files, converter: services.converter ?? new PdfConverter() });
     });
   }
   return app;

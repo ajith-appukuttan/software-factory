@@ -20,6 +20,7 @@ function fakeDriver() {
         workspacePath: "/workspace",
         putFiles: vi.fn(),
         getFiles: vi.fn(),
+        getFile: vi.fn(),
         stop: async () => void stopped.push(sessionId),
       };
       return sb;

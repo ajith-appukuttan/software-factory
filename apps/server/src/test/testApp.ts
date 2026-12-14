@@ -1,4 +1,8 @@
+import { mkdtempSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { buildApp } from "../app";
+import { FileStore } from "../files/store";
 import { EventBus } from "../events/bus";
 import { MemoryEventStore } from "../events/store";
 import { RelayTokens } from "../relay";
@@ -12,7 +16,8 @@ export async function testApp(agent: ScriptedAgent) {
   const driver = new FakeRunnerDriver(agent);
   const bus = new EventBus(new MemoryEventStore());
   const sandboxes = new SandboxManager({ driver, tokens: new RelayTokens(), relayUrl: "http://relay" });
-  const sessions = new SessionService({ sessions: new MemorySessionStore(), bus, sandboxes, textBatchMs: 5 });
-  const app = await buildApp({ logger: false }, { sessions, bus });
-  return { app, bus, sessions, driver, sandboxes };
+  const files = new FileStore(mkdtempSync(path.join(os.tmpdir(), "sf-testfiles-")));
+  const sessions = new SessionService({ sessions: new MemorySessionStore(), bus, sandboxes, files, textBatchMs: 5 });
+  const app = await buildApp({ logger: false }, { sessions, bus, files });
+  return { app, bus, sessions, driver, sandboxes, files };
 }

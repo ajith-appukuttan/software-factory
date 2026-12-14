@@ -1,11 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { Policy } from "@sf/agent";
 import { Question, type AgentEvent, type SendMessageReq, type SessionDetail, type SessionStatus } from "@sf/shared";
+import { mkdtemp, rm, unlink } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { FileInfo } from "@sf/shared";
 import type { AuditLog } from "../audit/log";
+import { FileStore, MAX_SESSION_BYTES } from "../files/store";
+import { sanitizeName, uniqueName } from "../files/types";
 import type { EventBus } from "../events/bus";
 import { TextBatcher } from "../events/textBatcher";
 import type { Sandbox, SandboxManager } from "../sandbox";
-import { NotFoundError } from "./errors";
+import { ConflictError, NotFoundError } from "./errors";
 import type { SessionRecord, SessionStore } from "./store";
 
 export type Decision = { allow: true; updatedInput?: Record<string, unknown> } | { allow: false; message: string };
@@ -18,6 +24,8 @@ export interface SessionServiceOptions {
   /** Decides every tool call except questions. Defaults to the standard policy. */
   policy?: Policy;
   audit?: AuditLog;
+  /** Uploaded and delivered files. Without one, uploads and send_file are refused. */
+  files?: FileStore;
   /** How long an approval waits before it counts as declined. Default 30 minutes. */
   approvalTimeoutMs?: number;
   model?: string;
@@ -105,7 +113,81 @@ export class SessionService {
     this.live.delete(id);
     await this.o.sandboxes.destroy(id);
     await this.o.bus.forget(id);
+    await this.o.files?.deleteSession(id);
     await this.o.sessions.delete(id);
+  }
+
+  // ---- files ----------------------------------------------------------------
+
+  /**
+   * Adds uploaded files to a session: stores them, copies them into the sandbox's uploads/
+   * folder (starting the sandbox if needed), and announces each with a file event.
+   * Names are made safe and unique; the temporary files are consumed.
+   */
+  async addUploads(userId: string, id: string, uploads: { tmpPath: string; name: string; size: number }[]): Promise<FileInfo[]> {
+    await this.require(userId, id);
+    const store = this.requireFiles();
+    const incoming = uploads.reduce((s, u) => s + u.size, 0);
+    if (store.bytesUsed(id) + incoming > MAX_SESSION_BYTES) {
+      await Promise.all(uploads.map((u) => unlink(u.tmpPath).catch(() => {})));
+      throw new ConflictError("This task has reached its 1 GB file limit.");
+    }
+    const taken = store.uploadNames(id);
+    const staging = await mkdtemp(path.join(os.tmpdir(), "sf-upload-"));
+    const out: FileInfo[] = [];
+    try {
+      const recs = [];
+      for (const u of uploads) {
+        const name = uniqueName(sanitizeName(u.name), taken);
+        taken.add(name);
+        recs.push(await store.add({ sessionId: id, tmpPath: u.tmpPath, name, kind: "upload" }));
+      }
+      // Copy into the sandbox under their final names.
+      const { copyFile } = await import("node:fs/promises");
+      for (const r of recs) await copyFile(r.storagePath, path.join(staging, r.name));
+      const live = await this.ensureLive(id);
+      await live.sandbox.putFiles(staging, "uploads");
+      for (const r of recs) {
+        await this.o.bus.publish(id, { type: "file", id: r.id, name: r.name, mime: r.mime, size: r.size, kind: "upload" });
+        out.push(FileStore.toInfo(r));
+      }
+      return out;
+    } finally {
+      await rm(staging, { recursive: true, force: true });
+    }
+  }
+
+  listFiles(userId: string, id: string) {
+    return this.require(userId, id).then(() => this.requireFiles().list(id).map(FileStore.toInfo));
+  }
+
+  async file(userId: string, id: string, fileId: string) {
+    await this.require(userId, id);
+    const rec = this.requireFiles().get(id, fileId);
+    if (!rec) throw new NotFoundError("file");
+    return rec;
+  }
+
+  private requireFiles(): FileStore {
+    if (!this.o.files) throw new ConflictError("File storage is not configured.");
+    return this.o.files;
+  }
+
+  /** Copies a file the agent delivered out of the sandbox, stores it and announces it. */
+  private async deliver(id: string, live: Live, rel: string, note?: string) {
+    const store = this.o.files;
+    if (!store) return;
+    const tmp = await store.tmpPath(id);
+    try {
+      await live.sandbox.getFile(rel, tmp);
+      const name = sanitizeName(path.posix.basename(rel));
+      const r = await store.add({ sessionId: id, tmpPath: tmp, name, kind: "output", note });
+      live.batcher.flush();
+      await this.o.bus.publish(id, { type: "file", id: r.id, name: r.name, mime: r.mime, size: r.size, kind: "output", ...(note ? { note } : {}) });
+    } catch (err) {
+      await unlink(tmp).catch(() => {});
+      this.log(`[${id}] could not deliver ${rel}: ${err instanceof Error ? err.message : err}`);
+    }
   }
 
   // ---- conversation ---------------------------------------------------------
@@ -114,21 +196,30 @@ export class SessionService {
   send(userId: string, id: string, req: SendMessageReq): Promise<void> {
     return this.withLock(id, async () => {
       const s = await this.require(userId, id);
+      const attached = req.attachments.map((fid) => {
+        const r = this.o.files?.get(id, fid);
+        if (!r || r.kind !== "upload") throw new NotFoundError(`file ${fid}`);
+        return r;
+      });
       await this.o.bus.publish(id, { type: "user_message", id: newId("m"), text: req.text, attachments: req.attachments });
       const live = await this.ensureLive(id);
       this.o.sandboxes.touch(id);
+      // Tell the agent which files came with this message.
+      const prompt = attached.length
+        ? `${req.text}\n\n[Attached: ${attached.map((r) => `uploads/${r.name} (${describeType(r.mime)}, ${formatBytes(r.size)})`).join("; ")}]`
+        : req.text;
 
       if (live.running) {
-        live.sandbox.conn.send({ t: "message", text: req.text });
+        live.sandbox.conn.send({ t: "message", text: prompt });
         return;
       }
       live.running = true;
       await this.setStatus(id, "running");
       if (!live.started) {
         live.started = true;
-        live.sandbox.conn.send({ t: "start", prompt: req.text, resume: s.sdkSessionId ?? undefined, config: { model: this.o.model } });
+        live.sandbox.conn.send({ t: "start", prompt, resume: s.sdkSessionId ?? undefined, config: { model: this.o.model } });
       } else {
-        live.sandbox.conn.send({ t: "message", text: req.text });
+        live.sandbox.conn.send({ t: "message", text: prompt });
       }
     });
   }
@@ -200,6 +291,9 @@ export class SessionService {
             break;
           case "permission_request":
             void this.decide(id, live, m.reqId, m.tool, m.input);
+            break;
+          case "file_ready":
+            await this.deliver(id, live, m.path, m.note);
             break;
           case "exit":
             live.batcher.flush();
@@ -321,4 +415,20 @@ export class SessionService {
     }).catch(() => {});
     return next;
   }
+}
+
+function formatBytes(n: number) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 ** 2) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1024 ** 2).toFixed(1)} MB`;
+}
+
+function describeType(mime: string) {
+  const known: Record<string, string> = {
+    "text/csv": "CSV", "text/markdown": "Markdown", "text/plain": "text", "application/pdf": "PDF", "application/json": "JSON",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint",
+  };
+  return known[mime] ?? (mime.startsWith("image/") ? "image" : mime);
 }
