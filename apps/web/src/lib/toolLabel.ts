@@ -1,3 +1,6 @@
+/** Friendly names for the built-in skills (skills/<name>). */
+const SKILL_NAMES: Record<string, string> = { docx: "Word documents", xlsx: "Excel workbooks", pptx: "PowerPoint decks", pdf: "PDF files" };
+
 /** Turns a tool call into a short sentence for the work log. */
 export function toolLabel(name: string, input: unknown): { verb: string; target?: string } {
   const i = (input ?? {}) as Record<string, unknown>;
@@ -15,6 +18,11 @@ export function toolLabel(name: string, input: unknown): { verb: string; target?
       return { verb: "Looked for files", target: typeof i.pattern === "string" ? i.pattern : undefined };
     case "Grep":
       return { verb: "Searched for", target: typeof i.pattern === "string" ? i.pattern : undefined };
+    case "Skill": {
+      // "sf:docx" → "Word documents": the person sees what know-how was used, not an internal id.
+      const name = String(i.skill ?? "").replace(/^[^:]+:/, "");
+      return { verb: "Loaded guidance for", target: SKILL_NAMES[name] ?? name };
+    }
     case "mcp__sf__send_file":
       return { verb: "Sent", target: file(i.path) };
     case "AskUserQuestion":

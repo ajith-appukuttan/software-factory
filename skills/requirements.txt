@@ -1,0 +1,7 @@
+# Python libraries the skills' scripts and instructions use. Pinned: SKILL.md files are written against these.
+openpyxl==3.1.5
+python-docx==1.2.0
+python-pptx==1.0.2
+pypdf==6.17.0
+pdfplumber==0.11.10
+reportlab==5.0.1

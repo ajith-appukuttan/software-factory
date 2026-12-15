@@ -6,13 +6,15 @@
  *   pnpm eval --repeat 3               each task 3 times (agents vary)
  *   pnpm eval --dry-run                check the checks against golden outputs; no model calls
  *
- * Options: --concurrency N (default 2), --model ID, --no-rubric, --keep, --min-pass-rate 0.5
+ * Options: --concurrency N (default 2), --model ID, --no-rubric, --keep, --min-pass-rate 0.5,
+ *          --no-skills (run without the skills in skills/, to measure what they add)
  * Results go to evals/results/<timestamp>.json.
  */
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { loadSkills } from "@sf/agent";
 import { printSummary, table } from "./report";
 import { runTask } from "./runTask";
 import { loadTasks, TASKS_DIR } from "./tasks";
@@ -27,6 +29,7 @@ const { values: args } = parseArgs({
     model: { type: "string" },
     "dry-run": { type: "boolean", default: false },
     "no-rubric": { type: "boolean", default: false },
+    "no-skills": { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
     "min-pass-rate": { type: "string" },
   },
@@ -58,14 +61,17 @@ const repeat = Math.max(1, Number(args.repeat));
 const jobs = tasks.flatMap((t) => Array.from({ length: repeat }, (_, i) => ({ task: t, repeat: i + 1 })));
 const model = args.model ?? process.env.MODEL_MAIN ?? "(sdk default)";
 
-console.log(`Running ${jobs.length} job(s) from ${tasks.length} task(s) with ${model}…\n`);
+const skills = args["no-skills"] ? undefined : loadSkills(path.resolve(EVALS_DIR, "../skills"));
+for (const w of skills?.warnings ?? []) console.warn(`skills: ${w}`);
+// Scripts in the skills call soffice, pdftoppm and Python libraries: run evals where those exist (the sandbox image, CI).
+console.log(`Running ${jobs.length} job(s) from ${tasks.length} task(s) with ${model}, ${skills ? `skills: ${skills.skills.map((s) => s.name).join(", ")}` : "no skills"}…\n`);
 const results: TaskResult[] = [];
 let next = 0;
 async function worker() {
   while (next < jobs.length) {
     const { task, repeat: r } = jobs[next++]!;
     const res = await runTask(task, {
-      runDir, repeat: repeat > 1 ? r : 1, model: args.model, rubric: !args["no-rubric"], keep: args.keep,
+      runDir, repeat: repeat > 1 ? r : 1, model: args.model, rubric: !args["no-rubric"], keep: args.keep, skills,
     });
     results.push(res);
     const mark = res.pass ? "✓" : res.status === "ok" ? "✗" : `✗ ${res.status}`;
@@ -77,7 +83,7 @@ results.sort((a, b) => a.id.localeCompare(b.id) || a.repeat - b.repeat);
 
 console.log(`\n${printSummary(results)}`);
 
-const file: RunFile = { startedAt: new Date().toISOString(), gitSha: gitSha(), model, results };
+const file: RunFile = { startedAt: new Date().toISOString(), gitSha: gitSha(), model, skills: skills ? skills.skills.map((s) => s.name) : [], results };
 await mkdir(path.join(EVALS_DIR, "results"), { recursive: true });
 const out = path.join(EVALS_DIR, "results", `${stamp}.json`);
 await writeFile(out, JSON.stringify(file, null, 2));

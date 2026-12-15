@@ -7,6 +7,8 @@ import { readFile } from "node:fs/promises";
 import { summarise, table } from "./report";
 import type { RunFile } from "./types";
 
+const skillsLabel = (r: RunFile) => (r.skills === undefined ? "skills: n/a" : r.skills.length ? `skills: ${r.skills.join(", ")}` : "no skills");
+
 export function compareRuns(a: RunFile, b: RunFile): string {
   const sa = summarise(a.results);
   const sb = summarise(b.results);
@@ -20,8 +22,8 @@ export function compareRuns(a: RunFile, b: RunFile): string {
     rows.push([id, pct(x), pct(y), change]);
   }
   return [
-    `before: ${a.gitSha} · ${a.model} · ${a.startedAt}`,
-    `after:  ${b.gitSha} · ${b.model} · ${b.startedAt}`,
+    `before: ${a.gitSha} · ${a.model} · ${skillsLabel(a)} · ${a.startedAt}`,
+    `after:  ${b.gitSha} · ${b.model} · ${skillsLabel(b)} · ${b.startedAt}`,
     "",
     table(rows),
     "",

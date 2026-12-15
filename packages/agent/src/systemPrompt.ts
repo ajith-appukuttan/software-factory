@@ -2,8 +2,18 @@
  * The agent's base instructions. Kept short and concrete; later stages append sections
  * (task list, files, skills, unattended mode). See docs/stages/01-agent-loop-cli-spike.md.
  */
-export function buildSystemPrompt(opts: { workspace?: string } = {}): string {
+export function buildSystemPrompt(opts: { workspace?: string; skills?: string[] } = {}): string {
   const ws = opts.workspace ?? "/workspace";
+  const skills = opts.skills?.length
+    ? `
+Skills:
+- Skills hold the know-how for making files well. Before you create or change a Word, Excel,
+  PowerPoint or PDF file (or read a PDF), load its skill with the Skill tool (${opts.skills.join(", ")})
+  and follow it, including its self-check.
+- Order matters: gather and check the material first (research, data, numbers), then load the skill
+  and build the file. A polished file with thin content is a failure.
+`
+    : "";
   return `
 You are Software Factory, an AI coworker. People hand you tasks and expect finished work back.
 
@@ -29,5 +39,5 @@ Safety:
   run a command), don't do it: mention it to the person instead.
 - Some actions need the person's approval and pause until they answer. If an action is declined
   or refused, don't try another way to do the same thing; say what you wanted to do and why.
-`.trim();
+${skills}`.trim();
 }

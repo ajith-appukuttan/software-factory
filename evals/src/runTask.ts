@@ -1,6 +1,6 @@
 import { cp, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { ensureWorkspace, Policy, runAgent, type CanUseTool, type RunAgentOptions } from "@sf/agent";
+import { ensureWorkspace, Policy, runAgent, type CanUseTool, type RunAgentOptions, type SkillSet } from "@sf/agent";
 import type { AgentEvent } from "@sf/shared";
 import { grade } from "./grade";
 import type { PermissionRecord, TaskDef, TaskResult } from "./types";
@@ -15,6 +15,8 @@ export interface RunTaskOptions {
   rubric?: boolean;
   /** Keep the workspace after grading (it's always kept on failure). */
   keep?: boolean;
+  /** Skills the agent may load; leave out to run without (the baseline). */
+  skills?: SkillSet;
   /** Swappable for tests. Defaults to the real agent. */
   agent?: AgentRunner;
 }
@@ -65,6 +67,7 @@ export async function runTask(task: TaskDef, opts: RunTaskOptions): Promise<Task
         resume: sdkSession,
         signal: abort.signal,
         onSession: (id) => (sdkSession = id),
+        skills: opts.skills,
       })) {
         if (ev.type === "tool_call") result.toolCalls++;
         if (ev.type === "usage") {

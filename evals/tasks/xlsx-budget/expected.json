@@ -1,0 +1,13 @@
+{
+  "grand_total": 347650,
+  "budget_total": 347000,
+  "categories": [
+    "Salaries",
+    "Contractors",
+    "Software",
+    "Travel",
+    "Training",
+    "Equipment"
+  ],
+  "min_formula_share": 0.8
+}

@@ -12,6 +12,12 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   {
+    // Helpers the agent loads with require() from its own scripts, so they stay CommonJS.
+    files: ["skills/**/*.js", "**/*.cjs"],
+    languageOptions: { sourceType: "commonjs", globals: globals.node },
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
+  {
     files: ["apps/web/**/*.{ts,tsx}"],
     languageOptions: { globals: globals.browser },
     plugins: { "react-hooks": reactHooks },

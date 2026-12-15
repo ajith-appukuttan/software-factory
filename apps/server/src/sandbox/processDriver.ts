@@ -8,6 +8,8 @@ import { AGENT_STATE_DIR, assertOutputPath, assertSafeId, type Sandbox, type San
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const RUNNER_MAIN = path.join(REPO_ROOT, "sandbox/runner/src/main.ts");
+/** The repo's skills folder (the Docker image has its own copy at /skills). */
+const SKILLS_DIR = path.join(REPO_ROOT, "skills");
 /** tsx's loader, resolved from the runner package so it works whatever the child's cwd is. */
 const TSX_LOADER = pathToFileURL(
   path.join(path.dirname(createRequire(RUNNER_MAIN).resolve("tsx/package.json")), "dist/loader.mjs"),
@@ -42,6 +44,7 @@ export class ProcessDriver implements SandboxDriver {
         HOME: home,
         SF_WORKSPACE: ws,
         CLAUDE_CONFIG_DIR: path.join(ws, AGENT_STATE_DIR),
+        SF_SKILLS: process.env.SF_SKILLS || SKILLS_DIR,
         ANTHROPIC_BASE_URL: opts.relayUrl,
         ANTHROPIC_API_KEY: opts.relayToken,
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",

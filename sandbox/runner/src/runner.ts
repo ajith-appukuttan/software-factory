@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Writable } from "node:stream";
-import { runAgent, TaskTracker, type CanUseTool, type RunAgentOptions } from "@sf/agent";
+import { runAgent, TaskTracker, type CanUseTool, type RunAgentOptions, type SkillSet } from "@sf/agent";
 import { HostMsg, encodeLine, readLines, type AgentEvent, type RunConfig, type RunnerMsg } from "@sf/shared";
 import { runnerTools } from "./tools/sendFile";
 
@@ -13,6 +13,8 @@ export interface RunnerOptions {
   output: Writable;
   /** Working folder inside the sandbox. */
   cwd?: string;
+  /** Skills the agent may load (see loadSkills); none if absent. */
+  skills?: SkillSet;
   /** Swappable for tests. */
   agent?: (opts: RunAgentOptions) => AsyncIterable<AgentEvent>;
   log?: (msg: string) => void;
@@ -69,6 +71,7 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
           signal: abort.signal,
           tasks,
           mcpServers: { sf: tools },
+          skills: opts.skills,
           onSession: (id) => {
             if (id !== sdkSession) {
               sdkSession = id;

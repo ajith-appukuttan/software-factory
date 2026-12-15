@@ -73,5 +73,7 @@ export interface RunFile {
   startedAt: string;
   gitSha: string;
   model: string;
+  /** Skills the agent could load ([] for a --no-skills baseline; missing in runs before Stage 10). */
+  skills?: string[];
   results: TaskResult[];
 }

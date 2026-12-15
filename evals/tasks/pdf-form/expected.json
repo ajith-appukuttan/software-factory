@@ -1,0 +1,14 @@
+{
+  "text": {
+    "employee_name": "Dana Ortiz",
+    "employee_number": "E-20417",
+    "team": "Platform",
+    "start_date": ["2027-01-04", "04/01/2027", "4 January 2027", "04 Jan 2027", "4 Jan 2027", "01/04/2027"],
+    "end_date": ["2027-01-15", "15/01/2027", "15 January 2027", "15 Jan 2027", "01/15/2027"],
+    "working_days": "10",
+    "manager": "Sam Patel",
+    "cover": "Lee Wong"
+  },
+  "checked": { "paid": true, "manager_approved": true },
+  "choice": { "leave_type": "Annual" }
+}

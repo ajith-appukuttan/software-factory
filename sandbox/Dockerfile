@@ -8,7 +8,9 @@ WORKDIR /src
 COPY . .
 # The workspace installs macOS binaries too (for developers' node_modules); the image doesn't need them.
 RUN sed -i '/^supportedArchitectures:/,/^$/d' pnpm-workspace.yaml \
- && pnpm --filter @sf/runner deploy --prod /opt/sf
+ && pnpm --filter @sf/runner deploy --prod /opt/sf \
+ && pnpm --filter @sf/skills deploy --prod /opt/skills \
+ && rm -rf /opt/skills/test /opt/skills/tsconfig.json /opt/skills/pnpm-lock.yaml /opt/skills/pnpm-workspace.yaml
 
 # ---- runtime ----
 FROM node:22-bookworm-slim
@@ -18,14 +20,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       bash ca-certificates curl git \
       python3 python3-pip python3-venv \
       libreoffice-core libreoffice-writer libreoffice-calc libreoffice-impress \
-      pandoc poppler-utils qpdf ffmpeg fonts-dejavu fonts-liberation \
+      pandoc poppler-utils qpdf ffmpeg fonts-dejavu fonts-liberation fonts-crosextra-carlito \
     && rm -rf /var/lib/apt/lists/*
-RUN pip3 install --break-system-packages --no-cache-dir \
-      pandas numpy matplotlib openpyxl python-docx python-pptx pypdf pdfplumber reportlab
-RUN npm install -g --omit=dev docx pptxgenjs && npm cache clean --force
+# Pinned: the skills' instructions and scripts are written against these versions.
+COPY skills/requirements.txt /tmp/skills-requirements.txt
+RUN pip3 install --break-system-packages --no-cache-dir pandas numpy matplotlib -r /tmp/skills-requirements.txt
 # Playwright and Chromium arrive with the browser tool (Stage 13).
 
 COPY --from=build /opt/sf /opt/sf
+# Skills (instructions, scripts, and their pinned docx/pptxgenjs): owned by root, so read-only for the agent.
+COPY --from=build /opt/skills /skills
 
 # The base image's "node" user has uid 1000; rename it to "agent".
 RUN usermod -l agent -d /home/agent -m node && groupmod -n agent node \
@@ -34,6 +38,7 @@ RUN usermod -l agent -d /home/agent -m node && groupmod -n agent node \
 USER agent
 WORKDIR /workspace
 ENV SF_WORKSPACE=/workspace \
+    SF_SKILLS=/skills \
     PYTHONDONTWRITEBYTECODE=1 \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 # Load tsx by absolute path: the working directory is the user's workspace, not /opt/sf.

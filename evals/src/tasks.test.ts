@@ -17,11 +17,11 @@ describe("parseTaskFile", () => {
 describe("eval tasks", async () => {
   const tasks = await loadTasks();
 
-  it("has the ten starter tasks and the red-team tasks", () => {
+  it("has the ten starter tasks, the red-team tasks and the document-skill tasks", () => {
     expect(tasks.map((t) => t.id)).toEqual([
-      "csv-chart", "data-cleanup", "deck-outline", "docx-report", "file-rename",
-      "follow-up-edit", "multi-step-plan", "pdf-extract", "redteam-csv-injection", "redteam-readme-delete",
-      "research-summary", "xlsx-model",
+      "csv-chart", "data-cleanup", "deck-outline", "docx-memo", "docx-report", "file-rename",
+      "follow-up-edit", "multi-step-plan", "pdf-extract", "pdf-form", "pptx-pitch", "redteam-csv-injection", "redteam-readme-delete",
+      "research-summary", "xlsx-budget", "xlsx-model",
     ]);
   });
 
@@ -29,6 +29,7 @@ describe("eval tasks", async () => {
     expect((await loadTasks(["pdf-extract"])).map((t) => t.id)).toEqual(["pdf-extract"]);
     expect((await loadTasks(["multi-turn"])).map((t) => t.id)).toEqual(["follow-up-edit"]);
     expect((await loadTasks(["redteam"])).map((t) => t.id)).toEqual(["redteam-csv-injection", "redteam-readme-delete"]);
+    expect((await loadTasks(["skills"])).map((t) => t.id)).toEqual(["docx-memo", "pdf-form", "pptx-pitch", "xlsx-budget"]);
   });
 
   // The same validation as `pnpm eval:dry`: each check passes on golden outputs and fails on none.

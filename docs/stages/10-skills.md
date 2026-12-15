@@ -132,12 +132,53 @@ Plus a human review of 5 samples per format: "Would you send this as is?"
 
 - [ ] Document evals improve against the Stage 02 baseline.
 - [ ] Human review: 4 of 5 samples per format rated "would send as is".
-- [ ] Skill instructions appear in context only after `load_skill`.
+- [x] Skill instructions appear in context only after the agent loads the skill (end-to-end test).
 
 ## Risks
 
 - **Skills drift from the libraries:** pin library versions in the sandbox image; test scripts in CI.
 - **Too much instruction text:** keep each `SKILL.md` under ~400 lines; move details into scripts.
+
+## As built
+
+- **Native SDK skills, not a `load_skill` tool.** The Agent SDK now supports skills: `skills/` is a local
+  plugin (`.claude-plugin/plugin.json`, name `sf`, `"skills": "./"`), passed as `plugins`, with
+  `skills: ["sf:docx", …]` and `Skill` added to the tools. Checked against the real SDK first: the first
+  request lists names and descriptions only; the `SKILL.md` body arrives after the `Skill` call. Passing our
+  names (not `"all"`) hides the SDK's own built-in skills. The folder layout is the one planned.
+- **Loading a skill doesn't go through `canUseTool`** (the SDK runs it directly). It only adds text, so
+  it's harmless, but skill loads aren't in the audit log; they still show in the activity log.
+- **Loader:** `loadSkills()` in `packages/agent` (no gray-matter; a small frontmatter reader). Folders
+  without `SKILL.md` (`shared/`, `node_modules/`) are skipped; a `SKILL.md` without a description is skipped
+  with a warning. The system prompt names the skills and adds the ordering rule (material first, then the
+  skill, then the file).
+- **`$SF_SKILLS`** tells scripts where the skills are: `/skills` in the image, the repo's `skills/` with the
+  process driver, set in the SDK's environment.
+- **Image:** skills are deployed with their own pinned `docx`/`pptxgenjs` (`@sf/skills` package) and
+  copied to `/skills`, owned by root, instead of a bind mount, so skills and libraries ship together. Python
+  libraries pinned in `skills/requirements.txt`; added the Carlito font (Calibri's metrics) for faithful
+  renders.
+- **Scripts as built:** `render_check.sh` is shared (`skills/shared/`). `recalc.py` stores LibreOffice's
+  results in the original file instead of saving LibreOffice's copy, which rewrites formulas (it lowercased
+  `FOO(1)` and `Assumptions!B1` in a test). PDF page operations are one script, `pages.py`
+  (merge/split/pick/rotate), instead of `merge.py`. Checkers added for Word (`check_docx.py`) and PowerPoint
+  (`check_pptx.py`).
+- **Found by looking at renders:** images clipped to one line (line spacing read as exact; fixed with
+  `lineRule: auto`); every bar a different colour in one-series charts; number headers left-aligned over
+  right-aligned money; wide sheets splitting across printed pages; bold cells falling back to a serif font
+  when `Font()` names none. All fixed in the helpers or the instructions.
+- **Evals:** `docx-memo`, `xlsx-budget`, `pptx-pitch`, `pdf-form` (tag `skills`), graded from the files'
+  XML (`evals/src/office.ts`) and `pdf-lib`, so grading needs no Python. "Derived cells are formulas" counts
+  typed-in numbers that aren't in the input CSV as pasted results. Golden outputs are built with the skills
+  (`evals/scripts/make_skill_goldens.sh`). `pnpm eval --no-skills` gives the baseline; result files and
+  `eval:compare` record which skills were on.
+- **Tests:** each `SKILL.md`'s main example runs as written and passes its checker and a render; the
+  checkers catch planted mistakes; form filling refuses unknown fields and bad options; loader and agent
+  wiring; end to end with the real runner and SDK (list → load → build a .docx with the helpers → send).
+  CI runs the skills tests inside the sandbox image.
+- **Not done here (needs a model and people):** the eval comparison against the Stage 02 baseline and the
+  human review of 5 samples per format. Run `pnpm --filter @sf/evals eval --filter skills --repeat 5` with and
+  without `--no-skills`.
 
 ## Next
 

@@ -1,5 +1,6 @@
 import { query, type CanUseTool, type McpServerConfig, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent } from "@sf/shared";
+import type { SkillSet } from "./skills";
 import { buildSystemPrompt } from "./systemPrompt";
 import { TaskTracker } from "./tasks";
 import { toEvents } from "./toEvents";
@@ -24,6 +25,12 @@ export interface RunAgentOptions {
   signal?: AbortSignal;
   /** Extra tools, as SDK MCP servers (e.g. the runner's send_file). Named mcp__<server>__<tool>. */
   mcpServers?: Record<string, McpServerConfig>;
+  /**
+   * Skills the agent may load (from loadSkills). They reach the SDK as a local plugin; only their names
+   * and descriptions are in the context until the agent loads one with the Skill tool. Scripts find
+   * the folder through $SF_SKILLS.
+   */
+  skills?: SkillSet;
   /** Follows the agent's checklist. Pass the same one to every turn of a session. */
   tasks?: TaskTracker;
   /** Called once with the SDK's session id, so a later run can resume it. */
@@ -42,14 +49,22 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
   let sessionReported = false;
   const tasks = opts.tasks ?? new TaskTracker();
 
+  const skills = opts.skills?.skills.length ? opts.skills : undefined;
+
   try {
     const run = (opts.queryFn ?? query)({
       prompt: opts.prompt,
       options: {
         cwd: opts.cwd,
         model: opts.model ?? (process.env.MODEL_MAIN || undefined),
-        systemPrompt: buildSystemPrompt({ workspace: opts.workspaceLabel ?? opts.cwd }),
-        tools: AGENT_TOOLS,
+        systemPrompt: buildSystemPrompt({ workspace: opts.workspaceLabel ?? opts.cwd, skills: skills?.skills.map((s) => s.id) }),
+        tools: skills ? [...AGENT_TOOLS, "Skill"] : AGENT_TOOLS,
+        ...(skills && {
+          plugins: [{ type: "local" as const, path: skills.root }],
+          // Only ours: without a list the SDK also offers its own built-in skills.
+          skills: skills.skills.map((s) => s.id),
+          env: { ...process.env, SF_SKILLS: skills.root },
+        }),
         mcpServers: opts.mcpServers,
         canUseTool: opts.canUseTool,
         resume: opts.resume,

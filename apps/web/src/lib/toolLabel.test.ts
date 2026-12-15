@@ -8,6 +8,8 @@ describe("toolLabel", () => {
     expect(toolLabel("mcp__gmail__search_threads", {})).toEqual({ verb: "Used gmail", target: "search threads" });
     expect(toolLabel("Mystery", {})).toEqual({ verb: "Used Mystery" });
     expect(toolLabel("mcp__sf__send_file", { path: "outputs/report.docx" })).toEqual({ verb: "Sent", target: "outputs/report.docx" });
+    expect(toolLabel("Skill", { skill: "sf:xlsx" })).toEqual({ verb: "Loaded guidance for", target: "Excel workbooks" });
+    expect(toolLabel("Skill", { skill: "sf:custom" })).toEqual({ verb: "Loaded guidance for", target: "custom" });
   });
   it("handles a local workspace path from the process sandbox", () => {
     expect(toolLabel("Read", { file_path: "/tmp/data/sandboxes/s_1/workspace/uploads/a.csv" }).target).toBe("uploads/a.csv");

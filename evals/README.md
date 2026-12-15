@@ -14,7 +14,12 @@ pnpm --filter @sf/evals eval:compare results/a.json results/b.json
 ```
 
 Other options: `--concurrency N` (default 2), `--model <id>`, `--no-rubric`, `--keep` (keep passing
-workspaces), `--min-pass-rate 0.8` (exit non-zero below it).
+workspaces), `--min-pass-rate 0.8` (exit non-zero below it), `--no-skills` (run without `skills/`, to
+measure what the skills add: compare the two result files with `pnpm eval:compare`).
+
+The document tasks (`--filter skills`: `docx-memo`, `xlsx-budget`, `pptx-pitch`, `pdf-form`) need what
+the skills' scripts use: LibreOffice, poppler and `pip install -r skills/requirements.txt`. Their golden
+outputs are rebuilt with `scripts/make_skill_goldens.sh`.
 
 Each run prints a table and writes `results/<timestamp>.json` (git SHA, model, per-task checks, tokens,
 cost, time). Workspaces of failed tasks are kept under `tmp/evals/<timestamp>/` so you can see what the agent made.

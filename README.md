@@ -20,7 +20,8 @@ in a sandbox, asks before risky steps, and hands back finished files.
 | 07 Task list panel | ✅ The agent's plan, live in the Plan panel and header; tracked from the SDK's task tools |
 | 08 Files: uploads, delivery, preview | ✅ Attach files, agent sends files back, previews (incl. Office via LibreOffice), downloads |
 | 09 Persistence | ✅ Tasks, history, files and the approval log kept in SQLite; restart recovery with Resume; automatic task names |
-| 10 Skills | Next |
+| 10 Skills | ✅ Word, Excel, PowerPoint and PDF skills the agent loads when it needs them, with helpers and self-checks |
+| 11 Web search and fetch | Next |
 
 ## Layout
 
@@ -31,6 +32,7 @@ packages/agent   Agent runtime (Claude Agent SDK), shared by the server, CLI, ru
 sandbox/         Runner that runs inside each sandbox, Dockerfiles, egress proxy (see sandbox/README.md)
 packages/shared  Zod schemas and types shared by everything
 evals/           Eval tasks, checks and runner (see evals/README.md)
+skills/          What the agent knows about making files: docx, xlsx, pptx, pdf (see skills/README.md)
 docs/            Architecture and one file per build stage
 ```
 

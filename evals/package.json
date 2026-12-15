@@ -17,6 +17,7 @@
     "@sf/shared": "workspace:*",
     "csv-parse": "^7.0.3",
     "jszip": "^3.10.2",
+    "pdf-lib": "1.17.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
