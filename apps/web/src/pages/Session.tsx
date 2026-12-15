@@ -35,7 +35,7 @@ export function Session() {
 
   useEffect(() => {
     void qc.invalidateQueries({ queryKey: ["sessions"] });
-  }, [status, qc]);
+  }, [status, view.title, qc]);
 
   if (detail.error instanceof ApiError && detail.error.status === 404) {
     return (
@@ -89,6 +89,7 @@ export function Session() {
             />
           )}
           <div className="mx-auto w-full max-w-[46rem] px-5 pb-5 md:px-8">
+            {status === "interrupted" && <ResumeBar onResume={() => api.send(id!, { text: "Continue where you left off.", attachments: [] })} />}
             <Composer
               onSend={(text, attachments) => api.send(id!, { text, attachments })}
               onUpload={(files, onProgress) => uploadFiles(id!, files, onProgress)}
@@ -113,6 +114,31 @@ export function Session() {
       {previewFile && <FilePreview sessionId={id!} file={previewFile} onClose={() => setPreviewId(null)} />}
 
       <div aria-live="polite" className="sr-only">{statusLabel(status)}</div>
+    </div>
+  );
+}
+
+/** A run cut off by a server restart: its history and files are saved, and the agent can pick up where it stopped. */
+function ResumeBar({ onResume }: { onResume: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const resume = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onResume();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't resume.");
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-rule bg-panel px-4 py-3" data-testid="resume-bar">
+      <p className="min-w-0 flex-1 text-sm text-ink-soft">Everything up to the restart is saved. Resume to let the agent pick up where it stopped.</p>
+      <button type="button" disabled={busy} onClick={() => void resume()} className="rounded-md bg-ink px-4 py-2 text-sm font-medium text-panel disabled:opacity-40">
+        {busy ? "Resuming…" : "Resume"}
+      </button>
+      {error && <p className="w-full text-sm text-fail" role="alert">{error}</p>}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import { TextBatcher } from "../events/textBatcher";
 import type { Sandbox, SandboxManager } from "../sandbox";
 import { ConflictError, NotFoundError } from "./errors";
 import type { SessionRecord, SessionStore } from "./store";
+import { provisionalTitle, type Titler } from "./title";
 
 export type Decision = { allow: true; updatedInput?: Record<string, unknown> } | { allow: false; message: string };
 type DecidedBy = "user" | "timeout" | "stopped";
@@ -29,6 +30,8 @@ export interface SessionServiceOptions {
   /** How long an approval waits before it counts as declined. Default 30 minutes. */
   approvalTimeoutMs?: number;
   model?: string;
+  /** Names a task from its first message. Without one, the message itself (shortened) is the title. */
+  titler?: Titler;
   textBatchMs?: number;
   log?: (m: string) => void;
 }
@@ -60,6 +63,8 @@ export const newId = (prefix: string) => `${prefix}_${randomBytes(9).toString("b
 export class SessionService {
   private live = new Map<string, Live>();
   private locks = new Map<string, Promise<unknown>>();
+  /** Set on shutdown: runners closing after this aren't failures, and recovery deals with them on the next start. */
+  private closing = false;
   private readonly log: (m: string) => void;
   private readonly policy: Policy;
 
@@ -109,7 +114,7 @@ export class SessionService {
   async delete(userId: string, id: string) {
     await this.require(userId, id);
     const live = this.live.get(id);
-    if (live) this.cancelPending(live, "The session was deleted.");
+    if (live) this.cancelPending(null, live, "The session was deleted.");
     this.live.delete(id);
     await this.o.sandboxes.destroy(id);
     await this.o.bus.forget(id);
@@ -202,6 +207,7 @@ export class SessionService {
         return r;
       });
       await this.o.bus.publish(id, { type: "user_message", id: newId("m"), text: req.text, attachments: req.attachments });
+      if (!s.title) await this.nameFromFirstMessage(id, req.text);
       const live = await this.ensureLive(id);
       this.o.sandboxes.touch(id);
       // Tell the agent which files came with this message.
@@ -228,7 +234,7 @@ export class SessionService {
     await this.require(userId, id);
     const live = this.live.get(id);
     if (!live?.running) return;
-    this.cancelPending(live, "The run was stopped.");
+    this.cancelPending(id, live, "The run was stopped.");
     live.sandbox.conn.send({ t: "stop" });
   }
 
@@ -249,11 +255,72 @@ export class SessionService {
   }
 
   async shutdown() {
+    this.closing = true;
     for (const [id, live] of this.live) {
-      this.cancelPending(live, "The server is shutting down.");
+      // Not announced: these sessions stay "running"/"waiting" in the store, and recover()
+      // marks them interrupted (closing their questions and approvals) on the next start.
+      this.cancelPending(null, live, "The server is shutting down.");
       live.batcher.flush();
       this.live.delete(id);
     }
+  }
+
+  /**
+   * After a restart: sessions that were running or waiting lost their runner with the old
+   * process. Each is marked interrupted, and whatever it was waiting on is closed, so the UI
+   * shows the true state. Sending a message (or Resume) continues the same agent conversation.
+   * Call before serving requests. Returns the ids recovered.
+   */
+  async recover(): Promise<string[]> {
+    const stuck = await this.o.sessions.listByStatus(["running", "waiting"]);
+    for (const s of stuck) {
+      const { questions, approvals } = await this.openRequests(s.id);
+      const reason = "The server restarted.";
+      for (const q of questions) await this.o.bus.publish(s.id, { type: "question_closed", id: q, reason });
+      for (const a of approvals) await this.o.bus.publish(s.id, { type: "approval_decided", id: a, allow: false, by: "stopped" });
+      await this.setStatus(s.id, "interrupted");
+      this.log(`[${s.id}] interrupted by a restart`);
+    }
+    return stuck.map((s) => s.id);
+  }
+
+  /** Questions and approvals in the event log that were never answered or decided. */
+  private async openRequests(id: string) {
+    const questions = new Set<string>();
+    const approvals = new Set<string>();
+    for (let after = 0; ; ) {
+      const page = await this.o.bus.replay(id, after, 5_000);
+      if (page.length === 0) break;
+      for (const { event: e } of page) {
+        if (e.type === "question") questions.add(e.id);
+        else if (e.type === "question_answered" || e.type === "question_closed") questions.delete(e.id);
+        else if (e.type === "approval_request") approvals.add(e.id);
+        else if (e.type === "approval_decided") approvals.delete(e.id);
+      }
+      after = page.at(-1)!.seq;
+    }
+    return { questions: [...questions], approvals: [...approvals] };
+  }
+
+  /** Gives an untitled task a title: its first message at once, then a better one from the model. */
+  private async nameFromFirstMessage(id: string, text: string) {
+    const first = provisionalTitle(text);
+    if (!first) return;
+    await this.o.sessions.update(id, { title: first });
+    await this.o.bus.publish(id, { type: "session_updated", title: first });
+    const titler = this.o.titler;
+    if (!titler) return;
+    void (async () => {
+      try {
+        const better = await titler(text);
+        // Only if nobody renamed it meanwhile.
+        if (!better || (await this.o.sessions.get(id))?.title !== first) return;
+        await this.o.sessions.update(id, { title: better });
+        await this.o.bus.publish(id, { type: "session_updated", title: better });
+      } catch (err) {
+        this.log(`[${id}] title failed: ${err instanceof Error ? err.message : err}`);
+      }
+    })();
   }
 
   // ---- internals ------------------------------------------------------------
@@ -280,6 +347,7 @@ export class SessionService {
   private async readRunner(id: string, live: Live) {
     try {
       for await (const m of live.sandbox.conn.messages()) {
+        if (this.closing) break; // whatever a runner says while the server shuts down is left for recover()
         this.o.sandboxes.touch(id);
         switch (m.t) {
           case "event":
@@ -298,7 +366,7 @@ export class SessionService {
           case "exit":
             live.batcher.flush();
             live.running = false;
-            this.cancelPending(live, "The run ended.");
+            this.cancelPending(id, live, "The run ended.");
             await this.setStatus(id, m.reason === "done" ? "done" : m.reason === "stopped" ? "idle" : "error", m.error);
             break;
           case "ready":
@@ -310,7 +378,8 @@ export class SessionService {
     }
     // The runner is gone (stopped for being idle, crashed, or deleted).
     live.batcher.flush();
-    this.cancelPending(live, "The sandbox stopped.");
+    if (this.closing) return;
+    this.cancelPending(id, live, "The sandbox stopped.");
     if (this.live.get(id) === live) this.live.delete(id);
     if (live.running) {
       live.running = false;
@@ -396,8 +465,12 @@ export class SessionService {
     if (live.pending.size === 0 && live.running) await this.setStatus(id, "running");
   }
 
-  private cancelPending(live: Live, message: string) {
-    for (const p of live.pending.values()) p.resolve({ allow: false, message: `Cancelled: ${message}` }, "stopped");
+  /** Resolves everything the run was waiting on as declined. With a session id, open questions are closed for the UI too. */
+  private cancelPending(id: string | null, live: Live, message: string) {
+    for (const [key, p] of live.pending) {
+      p.resolve({ allow: false, message: `Cancelled: ${message}` }, "stopped");
+      if (id && p.kind === "question") void this.o.bus.publish(id, { type: "question_closed", id: key, reason: message });
+    }
     live.pending.clear();
   }
 

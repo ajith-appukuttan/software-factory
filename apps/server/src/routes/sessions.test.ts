@@ -32,9 +32,9 @@ describe("session routes", () => {
     expect((await json("POST", `/sessions/${s.id}/messages`, { text: "hello" })).statusCode).toBe(202);
     await new Promise<void>((r) => t.bus.subscribe(s.id, (e) => e.event.type === "status" && e.event.state === "done" && r()));
     const events = (await json("GET", `/sessions/${s.id}/events`)).json().items;
-    expect(events.map((e: { event: { type: string } }) => e.event.type)).toEqual(["user_message", "status", "assistant_text", "status"]);
-    const tail = (await json("GET", `/sessions/${s.id}/events?after=2`)).json().items;
-    expect(tail.map((e: { seq: number }) => e.seq)).toEqual([3, 4]);
+    expect(events.map((e: { event: { type: string } }) => e.event.type)).toEqual(["user_message", "session_updated", "status", "assistant_text", "status"]);
+    const tail = (await json("GET", `/sessions/${s.id}/events?after=3`)).json().items;
+    expect(tail.map((e: { seq: number }) => e.seq)).toEqual([4, 5]);
   });
 
   it("validates input", async () => {

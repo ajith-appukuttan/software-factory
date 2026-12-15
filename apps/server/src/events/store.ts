@@ -1,6 +1,6 @@
 import type { Envelope } from "@sf/shared";
 
-/** Append-only event log, one ordered stream per session. SQLite-backed in Stage 09. */
+/** Append-only event log, one ordered stream per session. */
 export interface EventStore {
   append(env: Envelope): Promise<void>;
   lastSeq(sessionId: string): Promise<number>;

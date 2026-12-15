@@ -33,6 +33,11 @@ const create = (i: number): FakeReply => ({ toolUse: { name: "TaskCreate", input
 const mark = (i: number, status: "in_progress" | "completed"): FakeReply => ({ toolUse: { name: "TaskUpdate", input: { taskId: String(i + 1), status } } });
 
 function script(body: Record<string, unknown>): FakeReply {
+  // The server asks for a short title for each new task.
+  if (JSON.stringify(body.system ?? "").includes("You name tasks")) {
+    const task = /<task>\\n([^\\]*)/.exec(JSON.stringify(body.messages))?.[1] ?? "New task";
+    return { text: /meeting notes/i.test(task) ? "Project Atlas weekly update" : task.slice(0, 40) };
+  }
   const ws = workspaceOf(body);
   const msgs = JSON.stringify(body.messages ?? []);
   const audience = /"Who is this update for\?\\?"=\\?"([^"\\]+)/.exec(msgs)?.[1] ?? "Leadership";

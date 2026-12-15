@@ -1,30 +1,41 @@
 import { buildApp } from "./app";
 import path from "node:path";
-import { MemoryAuditLog } from "./audit/log";
+import { openDb } from "./db";
+import { SqliteAuditLog, SqliteEventStore, SqliteFileIndex, SqliteSessionStore } from "./db/stores";
 import { PdfConverter } from "./files/convert";
 import { FileStore } from "./files/store";
 import { EventBus } from "./events/bus";
-import { MemoryEventStore } from "./events/store";
 import { createSandboxStack } from "./sandbox";
 import { SessionService } from "./sessions/service";
-import { MemorySessionStore } from "./sessions/store";
+import { modelTitler } from "./sessions/title";
 
 const logLevel = process.env.LOG_LEVEL ?? "info";
-const bus = new EventBus(new MemoryEventStore()); // SQLite in Stage 09
+const dataDir = path.resolve(process.env.DATA_DIR ?? "./data");
+const db = openDb(path.join(dataDir, "app.db"));
+const bus = new EventBus(new SqliteEventStore(db));
 const stack = await createSandboxStack(process.env, { log: (m) => console.log(m) });
-stack.manager.startGc();
-const files = new FileStore(path.resolve(process.env.DATA_DIR ?? "./data", "files"));
+const files = new FileStore(path.join(dataDir, "files"), new SqliteFileIndex(db));
 const converter = new PdfConverter();
 if (!converter.available) console.log("Office previews off: LibreOffice not found (set SOFFICE_PATH).");
+const apiKey = process.env.ANTHROPIC_API_KEY;
 const sessions = new SessionService({
   files,
-  sessions: new MemorySessionStore(),
+  sessions: new SqliteSessionStore(db),
   bus,
   sandboxes: stack.manager,
-  audit: new MemoryAuditLog(), // SQLite in Stage 09
+  audit: new SqliteAuditLog(db),
   model: process.env.MODEL_MAIN || undefined,
+  titler: apiKey
+    ? modelTitler({ apiKey, model: process.env.MODEL_FAST || "claude-haiku-5-5", baseUrl: process.env.RELAY_UPSTREAM || undefined })
+    : undefined,
   log: (m) => console.log(m),
 });
+
+// Anything left from the previous process: its sandboxes are orphaned and its runs interrupted.
+await stack.manager.removeStale();
+const interrupted = await sessions.recover();
+if (interrupted.length) console.log(`marked ${interrupted.length} session(s) interrupted by the restart`);
+stack.manager.startGc();
 
 const app = await buildApp({ logger: { level: logLevel } }, { sessions, bus, files, converter });
 const port = Number(process.env.PORT ?? 8787);
@@ -45,6 +56,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     await app.close();
     await sessions.shutdown();
     await stack.close();
+    db.close();
     process.exit(0);
   });
 }

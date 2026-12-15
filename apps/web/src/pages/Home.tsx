@@ -20,15 +20,9 @@ export function Home() {
   const draft = useRef<Promise<string> | null>(null);
   const sessionForDraft = () => (draft.current ??= api.createSession().then((s) => s.id));
 
+  // The server names the task from its first message.
   const start = async (text: string, attachments: string[] = []) => {
-    const title = text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text;
-    let id: string;
-    if (draft.current) {
-      id = await draft.current;
-      await api.renameSession(id, title);
-    } else {
-      id = (await api.createSession(title)).id;
-    }
+    const id = draft.current ? await draft.current : (await api.createSession()).id;
     const s = { id };
     await api.send(s.id, { text, attachments });
     await qc.invalidateQueries({ queryKey: ["sessions"] });

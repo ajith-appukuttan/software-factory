@@ -167,15 +167,55 @@ After the first assistant message finishes, call `MODEL_FAST` with the first use
 
 ## Done when
 
-- [ ] Kill the server mid-run, start it again: the UI shows the full history and a working Resume.
-- [ ] Follow-up messages continue the same agent conversation.
-- [ ] Sessions get titles automatically.
+- [x] Kill the server mid-run, start it again: the UI shows the full history and a working Resume.
+- [x] Follow-up messages continue the same agent conversation.
+- [x] Sessions get titles automatically.
 
 ## Risks
 
 - **Write contention** in SQLite with many sessions: WAL + batched text events are enough for tens of concurrent users; Postgres beyond that.
 - **Event table size:** ~1–5k events per long session. Add an index on `(session_id, seq)` (the primary key) and archive sessions older than 90 days.
 - **SDK transcript storage** location may change between versions: keep its path in one config value.
+
+## As built
+
+- **Node's built-in SQLite (`node:sqlite`), plain SQL, no Drizzle yet.** `better-sqlite3` needs a native build
+  (and its prebuilt download), which fails in locked-down networks and on fresh machines; `node:sqlite` ships with
+  Node 22. The stores sit behind the same interfaces as the in-memory ones (`SessionStore`, `EventStore`,
+  `FileIndex`, `AuditLog`), so Stage 16 can add Postgres implementations, with Drizzle then if it earns its place.
+  Node 22 prints an "experimental" warning for `node:sqlite`; that one warning is suppressed.
+- **Migrations:** numbered SQL files in `apps/server/src/db/migrations/`, applied in order at startup, each once, in a
+  transaction (`schema_migrations` records them). WAL, foreign keys on, 5 s busy timeout.
+- **Tables:** `sessions`, `events` (primary key `(session_id, seq)`), `files`, `audit_log`. No `users` table until
+  sign-in (Stage 16): `user_id` is plain text. No `tasks`/`approvals` read tables: the plan and open requests are
+  rebuilt from events (the UI already does this), so there is nothing to keep in step. Add them when a query needs them.
+- **Event store:** checks the sequence inside the insert transaction (no gaps, no repeats). Tested with 10,000
+  concurrent events over 50 sessions.
+- **Recovery** (`SessionService.recover()`, called before the server listens): every `running`/`waiting` session gets
+  its open questions closed (new `question_closed` event), its open approvals declined (`approval_decided`,
+  `by: "stopped"`), and status `interrupted`. Docker sandboxes left by the old process are removed
+  (`DockerDriver.removeStale`), keeping their volumes. A clean shutdown leaves sessions as they are, so recovery
+  handles both a crash and a restart the same way. Stopping a run now also closes its open question, so a card can't
+  be answered into the void.
+- **Resume:** the UI shows a Resume bar on interrupted tasks; it sends "Continue where you left off." as an ordinary
+  message, so it's visible in the history. The first message to a new sandbox already passes the saved SDK
+  session id as `resume`.
+- **SDK transcripts live in the workspace** (`CLAUDE_CONFIG_DIR=<workspace>/.agent`, one constant,
+  `AGENT_STATE_DIR`), so they survive container removal with the volume. Verified: with the process driver the
+  transcript lands in `workspace/.agent/projects/…` and the home folder stays empty, and the end-to-end test only
+  passes if the resumed agent still knows the first turn.
+- **Titles:** the first message gives an untitled task its name at once (first line, cut at a word); then
+  `MODEL_FAST` is asked for a 3–6 word title, which replaces it unless the person renamed the task meanwhile. The web
+  app no longer names tasks itself. The title call uses the API server's own key, so in Docker mode (where only the
+  relay holds the key) tasks keep their first-message name. That call's tokens aren't counted in the task's usage yet.
+- **Audit log on disk:** `redact` now also masks secret-looking values inside text (API keys, bearer tokens, GitHub
+  and Slack tokens, AWS key ids, `password=`-style values), not only secret-named fields.
+- **Not done here:** archiving old sessions; scheduled backups (README shows the command).
+- **Tests:** stores (migrations, ordering under concurrency, gaps refused, reopen after a kill, cascade delete,
+  masking); recovery after a crash and after a clean shutdown, resume id, second restart finds nothing; titles
+  (first-message name, model name, renamed tasks kept, model failure); end to end with the real runner and SDK across
+  a restart; Docker cleanup of stale containers keeping the volume; browser test checks the model's name in the
+  header and the task list.
 
 ## Next
 

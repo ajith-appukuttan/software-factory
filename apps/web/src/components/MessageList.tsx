@@ -115,7 +115,7 @@ function ItemView(props: {
     case "tools":
       return <ToolLog calls={item.calls} live={live} />;
     case "question":
-      return <QuestionCard questions={item.questions} answers={item.answers} onAnswer={(a) => onAnswer(item.id, a)} />;
+      return <QuestionCard questions={item.questions} answers={item.answers} closed={item.closed} onAnswer={(a) => onAnswer(item.id, a)} />;
     case "approval":
       return <ApprovalCard action={item.action} target={item.target} detail={item.detail} decision={item.decision} onDecide={(allow) => onDecide(item.id, allow)} />;
     case "file":

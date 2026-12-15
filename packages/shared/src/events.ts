@@ -36,6 +36,8 @@ export const AgentEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("usage"), inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().optional() }),
   z.object({ type: z.literal("question"), id: z.string(), questions: z.array(Question) }),
   z.object({ type: z.literal("question_answered"), id: z.string(), answers: z.record(z.string(), z.string()) }),
+  /** The question can no longer be answered: the run stopped, ended or was interrupted first. */
+  z.object({ type: z.literal("question_closed"), id: z.string(), reason: z.string() }),
   z.object({ type: z.literal("approval_request"), id: z.string(), action: z.string(), target: z.string(), detail: z.string() }),
   z.object({ type: z.literal("approval_decided"), id: z.string(), allow: z.boolean(), by: z.enum(["user", "timeout", "stopped"]) }),
   z.object({ type: z.literal("task_update"), tasks: z.array(Task) }),

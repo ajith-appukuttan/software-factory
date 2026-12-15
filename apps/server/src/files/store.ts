@@ -16,14 +16,36 @@ export const MAX_SESSION_BYTES = 1024 ** 3;
 
 const fileId = () => `f_${randomBytes(9).toString("base64url").replace(/[^A-Za-z0-9]/g, "x")}`;
 
+/** Where file records are kept (SQLite in the server, memory in tests). */
+export interface FileIndex {
+  put(r: FileRecord): void;
+  get(id: string): FileRecord | undefined;
+  list(sessionId: string): FileRecord[];
+  deleteSession(sessionId: string): void;
+}
+
+export class MemoryFileIndex implements FileIndex {
+  private records = new Map<string, FileRecord>();
+  put(r: FileRecord) {
+    this.records.set(r.id, r);
+  }
+  get(id: string) {
+    return this.records.get(id);
+  }
+  list(sessionId: string) {
+    return [...this.records.values()].filter((r) => r.sessionId === sessionId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+  deleteSession(sessionId: string) {
+    for (const r of this.list(sessionId)) this.records.delete(r.id);
+  }
+}
+
 /**
  * Files of every session: uploads and the agent's deliverables. Bytes live on disk under
- * root/<sessionId>/<fileId>, so they outlive the sandbox. Records are in memory until Stage 09.
+ * root/<sessionId>/<fileId>, so they outlive the sandbox; records live in the index.
  */
 export class FileStore {
-  private records = new Map<string, FileRecord>();
-
-  constructor(private readonly root: string) {}
+  constructor(private readonly root: string, private readonly records: FileIndex = new MemoryFileIndex()) {}
 
   /** Moves a finished temporary file into the store and records it. */
   async add(opts: { sessionId: string; tmpPath: string; name: string; kind: "upload" | "output"; note?: string }): Promise<FileRecord> {
@@ -39,7 +61,7 @@ export class FileStore {
       ...(opts.note ? { note: opts.note } : {}),
       createdAt: new Date().toISOString(), preview: previewKind(mime), storagePath,
     };
-    this.records.set(id, rec);
+    this.records.put(rec);
     return rec;
   }
 
@@ -49,7 +71,7 @@ export class FileStore {
   }
 
   list(sessionId: string): FileRecord[] {
-    return [...this.records.values()].filter((r) => r.sessionId === sessionId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return this.records.list(sessionId);
   }
 
   bytesUsed(sessionId: string): number {
@@ -73,7 +95,7 @@ export class FileStore {
   }
 
   async deleteSession(sessionId: string) {
-    for (const r of this.list(sessionId)) this.records.delete(r.id);
+    this.records.deleteSession(sessionId);
     await rm(path.join(this.root, sessionId), { recursive: true, force: true });
   }
 

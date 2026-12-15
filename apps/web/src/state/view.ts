@@ -11,7 +11,7 @@ export type Item =
   | { kind: "user"; key: string; text: string; attachments: string[] }
   | { kind: "assistant"; key: string; id: string; text: string }
   | { kind: "tools"; key: string; calls: ToolCall[] }
-  | { kind: "question"; key: string; id: string; questions: Question[]; answers?: Record<string, string> }
+  | { kind: "question"; key: string; id: string; questions: Question[]; answers?: Record<string, string>; closed?: string }
   | { kind: "approval"; key: string; id: string; action: string; target: string; detail: string; decision?: { allow: boolean; by: "user" | "timeout" | "stopped" } }
   | { kind: "file"; key: string; id: string; name: string; mime: string; size: number; note?: string }
   | { kind: "notice"; key: string; tone: "error" | "info"; text: string };
@@ -48,7 +48,7 @@ export const emptyView = (): SessionView => ({
 
 /** Questions still waiting for an answer. */
 export const openQuestions = (v: SessionView) =>
-  v.items.filter((i): i is Extract<Item, { kind: "question" }> => i.kind === "question" && !i.answers);
+  v.items.filter((i): i is Extract<Item, { kind: "question" }> => i.kind === "question" && !i.answers && !i.closed);
 
 /** The step the agent is on, in its own words ("Building the chart"), if it keeps a plan. */
 export const currentStep = (v: SessionView) => {
@@ -102,6 +102,9 @@ export function applyEvent(v: SessionView, env: Envelope): SessionView {
     case "question_answered":
       next.items = items.map((i) => (i.kind === "question" && i.id === e.id ? { ...i, answers: e.answers } : i));
       break;
+    case "question_closed":
+      next.items = items.map((i) => (i.kind === "question" && i.id === e.id ? { ...i, closed: e.reason } : i));
+      break;
     case "approval_request":
       next.items = [...items, { kind: "approval", key, id: e.id, action: e.action, target: e.target, detail: e.detail }];
       break;
@@ -120,6 +123,7 @@ export function applyEvent(v: SessionView, env: Envelope): SessionView {
       next.status = e.state;
       if (e.state === "error") next.items = [...items, { kind: "notice", key, tone: "error", text: e.error ?? "The agent stopped because of an error." }];
       if (e.state === "idle" && v.status !== "idle") next.items = [...items, { kind: "notice", key, tone: "info", text: "Stopped." }];
+      if (e.state === "interrupted") next.items = [...items, { kind: "notice", key, tone: "info", text: "Interrupted: the server restarted while this task was running." }];
       break;
     case "usage":
       next.usage = {

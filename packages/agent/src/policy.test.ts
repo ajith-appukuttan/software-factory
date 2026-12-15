@@ -89,6 +89,22 @@ describe("redact", () => {
       body: expect.stringMatching(/^y{2000}… \(1000 more chars\)$/),
     });
   });
+
+  it("masks secret-looking values inside text, and leaves ordinary text alone", () => {
+    const masked = redact({
+      command: [
+        "curl -H 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123' https://api.example.com",
+        "export ANTHROPIC_API_KEY=sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+        "git clone https://ghp_abcdefghijklmnopqrstuvwxyz0123@github.com/x/y",
+        "aws s3 ls # AKIAABCDEFGHIJKLMNOP",
+        "mysql --password=hunter2 -u root",
+      ].join("\n"),
+    }) as { command: string };
+    for (const secret of ["abcdefghijklmnopqrstuvwxyz0123", "api03-abcdefghijklmnop", "ABCDEFGHIJKLMNOP", "hunter2"]) expect(masked.command).not.toContain(secret);
+    expect(masked.command).toContain("https://api.example.com");
+    expect(masked.command).toContain("mysql --password=[redacted] -u root");
+    expect(redact("Write the Q3 sales summary to outputs/summary.md")).toBe("Write the Q3 sales summary to outputs/summary.md");
+  });
 });
 
 describe("isInside (workspace helper)", async () => {

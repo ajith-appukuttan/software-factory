@@ -5,7 +5,7 @@ import * as tar from "tar-fs";
 import tarStream from "tar-stream";
 import { RunnerConnection } from "./connection";
 import { createWriteStream } from "node:fs";
-import { assertOutputPath, assertSafeId, type Sandbox, type SandboxDriver, type StartOptions } from "./types";
+import { assertOutputPath, assertSafeId, type Sandbox, type SandboxDriver, type StartOptions, AGENT_STATE_DIR } from "./types";
 
 export interface DockerDriverOptions {
   image: string;
@@ -50,6 +50,7 @@ export class DockerDriver implements SandboxDriver {
     const env = {
       SF_WORKSPACE: WORKSPACE,
       HOME: "/home/agent",
+      CLAUDE_CONFIG_DIR: `${WORKSPACE}/${AGENT_STATE_DIR}`,
       ANTHROPIC_BASE_URL: opts.relayUrl,
       ANTHROPIC_API_KEY: opts.relayToken,
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
@@ -174,10 +175,17 @@ export class DockerDriver implements SandboxDriver {
     await this.docker.getVolume(volumeName(sessionId)).remove({ force: true }).catch(ignoreNotFound);
   }
 
-  /** Stops containers of sessions not in keep (e.g. after a server restart). */
+  /** Session ids of every sandbox container, running or not. */
   async listSandboxes(): Promise<string[]> {
     const cs = await this.docker.listContainers({ all: true, filters: { label: ["sf.role=sandbox"] } });
     return cs.map((c) => c.Labels["sf.session"]!).filter(Boolean);
+  }
+
+  /** After a restart no container is ours any more (their control streams died with the old process): remove them all, keep the volumes. */
+  async removeStale(): Promise<string[]> {
+    const ids = await this.listSandboxes();
+    await Promise.all(ids.map((id) => this.removeContainer(id)));
+    return ids;
   }
 
   private async removeContainer(sessionId: string) {

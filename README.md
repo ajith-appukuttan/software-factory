@@ -19,7 +19,8 @@ in a sandbox, asks before risky steps, and hands back finished files.
 | 06 Permission engine and approval cards | ✅ Every tool call checked; approvals in the UI and terminal; audit log; red-team evals |
 | 07 Task list panel | ✅ The agent's plan, live in the Plan panel and header; tracked from the SDK's task tools |
 | 08 Files: uploads, delivery, preview | ✅ Attach files, agent sends files back, previews (incl. Office via LibreOffice), downloads |
-| 09 Persistence | Next |
+| 09 Persistence | ✅ Tasks, history, files and the approval log kept in SQLite; restart recovery with Resume; automatic task names |
+| 10 Skills | Next |
 
 ## Layout
 
@@ -79,7 +80,11 @@ pnpm --filter @sf/server smoke "Create outputs/hello.txt"      # in another term
 | `GET` | `/sessions/:id/files/:fileId/preview.pdf` | PDF preview of an Office file (needs LibreOffice) |
 | `WS` | `/sessions/:id/stream?after=N` | Events after N, then live; reconnect with the last number you saw |
 
-Sessions are kept in memory until Stage 09.
+Everything is kept under `DATA_DIR` (default `./data`): the database `app.db` (tasks, their event history,
+file records, the approval log), stored files in `files/`, and with the process sandbox, workspaces in `sandboxes/`.
+Stop the server at any time: on the next start, tasks that were running are marked **Interrupted**, and **Resume**
+(or any new message) continues the same agent conversation. Back up with
+`sqlite3 data/app.db ".backup 'backup.db'"` plus a copy of `data/files/`.
 
 ## Run the agent from the terminal
 

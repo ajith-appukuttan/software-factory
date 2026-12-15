@@ -4,7 +4,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { RunnerConnection } from "./connection";
-import { assertOutputPath, assertSafeId, type Sandbox, type SandboxDriver, type StartOptions } from "./types";
+import { AGENT_STATE_DIR, assertOutputPath, assertSafeId, type Sandbox, type SandboxDriver, type StartOptions } from "./types";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const RUNNER_MAIN = path.join(REPO_ROOT, "sandbox/runner/src/main.ts");
@@ -41,6 +41,7 @@ export class ProcessDriver implements SandboxDriver {
         PATH: process.env.PATH ?? "/usr/bin:/bin",
         HOME: home,
         SF_WORKSPACE: ws,
+        CLAUDE_CONFIG_DIR: path.join(ws, AGENT_STATE_DIR),
         ANTHROPIC_BASE_URL: opts.relayUrl,
         ANTHROPIC_API_KEY: opts.relayToken,
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",

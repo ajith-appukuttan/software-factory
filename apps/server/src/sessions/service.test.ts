@@ -50,7 +50,7 @@ describe("SessionService", () => {
     const done = t.until(s.id, "done");
     await t.svc.send("u1", s.id, { text: "hello", attachments: [] });
     await done;
-    expect(t.types(s.id)).toEqual(["user_message", "status:running", "tool_call", "tool_result", "assistant_text", "status:done"]);
+    expect(t.types(s.id)).toEqual(["user_message", "session_updated", "status:running", "tool_call", "tool_result", "assistant_text", "status:done"]);
     const text = t.events.find((e) => e.event.type === "assistant_text")!.event as Extract<AgentEvent, { type: "assistant_text" }>;
     expect(text.delta).toBe("All done here. "); // three deltas merged into one event
     expect((await t.svc.detail("u1", s.id)).status).toBe("done");
@@ -115,7 +115,7 @@ describe("SessionService", () => {
     await t.svc.answer("u1", s.id, q.id, { "Which format?": "PDF" });
     await done;
     expect(decision).toMatchObject({ behavior: "allow", updatedInput: { questions, answers: { "Which format?": "PDF" } } });
-    expect(t.types(s.id)).toEqual(["user_message", "status:running", "question", "status:waiting", "question_answered", "status:running", "assistant_text", "status:done"]);
+    expect(t.types(s.id)).toEqual(["user_message", "session_updated", "status:running", "question", "status:waiting", "question_answered", "status:running", "assistant_text", "status:done"]);
     await expect(t.svc.answer("u1", s.id, q.id, {})).rejects.toBeInstanceOf(NotFoundError);
   });
 
@@ -161,7 +161,7 @@ describe("SessionService", () => {
     await t.svc.approve("u1", s.id, req.id, true);
     await done;
     expect(decision).toMatchObject({ behavior: "allow" });
-    expect(t.types(s.id)).toEqual(["user_message", "status:running", "approval_request", "status:waiting", "approval_decided", "status:running", "assistant_text", "status:done"]);
+    expect(t.types(s.id)).toEqual(["user_message", "session_updated", "status:running", "approval_request", "status:waiting", "approval_decided", "status:running", "assistant_text", "status:done"]);
     expect(t.events.find((e) => e.event.type === "approval_decided")!.event).toMatchObject({ allow: true, by: "user" });
     const audit = await t.audit.forSession(s.id);
     expect(audit).toMatchObject([{ tool: "Bash", tier: "ask", decision: "allow", decidedBy: "user", approvalId: req.id }]);

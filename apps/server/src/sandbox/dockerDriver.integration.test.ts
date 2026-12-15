@@ -142,4 +142,17 @@ describe.skipIf(!IMAGE)("docker sandbox (integration)", () => {
     await expect(sb.putFiles(tmp, "../etc")).rejects.toThrow(/outside workspace/);
     await expect(sb.getFiles("../../etc", tmp)).rejects.toThrow(/outside workspace/);
   });
+
+  it("after a restart, removes containers left by the old server but keeps their workspaces", async () => {
+    await exec(["sh", "-c", "echo kept > /workspace/outputs/kept.txt"]);
+    // A new driver, as in a new server process: the old container is still there.
+    const fresh = new DockerDriver({ image: IMAGE!, network: NET });
+    expect(await fresh.removeStale()).toContain(SID);
+    expect(await fresh.listSandboxes()).not.toContain(SID);
+    const gateway = (await docker.getNetwork(NET).inspect()).IPAM!.Config![0]!.Gateway as string;
+    sb = await driver.start(SID, { relayUrl: `http://${gateway}:${(relay.address() as AddressInfo).port}`, relayToken: tokens.issue(SID) });
+    await sb.conn.ready(60_000);
+    expect((await exec(["cat", "/workspace/outputs/kept.txt"])).out).toBe("kept\n");
+    expect((await exec(["sh", "-c", "echo $CLAUDE_CONFIG_DIR"])).out.trim()).toBe("/workspace/.agent");
+  }, 120_000);
 });

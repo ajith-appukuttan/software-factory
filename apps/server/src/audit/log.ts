@@ -13,7 +13,7 @@ export interface AuditEntry {
   approvalId?: string;
 }
 
-/** Every permission decision, kept for review. SQLite-backed in Stage 09. */
+/** Every permission decision, kept for review. */
 export interface AuditLog {
   record(e: Omit<AuditEntry, "at" | "input"> & { input: unknown }): Promise<void>;
   forSession(sessionId: string): Promise<AuditEntry[]>;

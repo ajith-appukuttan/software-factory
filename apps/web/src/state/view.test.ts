@@ -105,4 +105,20 @@ describe("applyEvent", () => {
     expect(v.title).toBe("Sales chart");
     expect(v.usage).toEqual({ inputTokens: 150, outputTokens: 15, costUsd: 0.015 });
   });
+
+  it("an interrupted run closes its question and says what happened", () => {
+    const questions = [{ question: "Who is it for?", header: "Audience", options: [{ label: "Leadership" }], multiSelect: false }];
+    const v = fold([
+      { type: "user_message", id: "m0", text: "Write the update", attachments: [] },
+      { type: "status", state: "running" },
+      { type: "question", id: "q1", questions },
+      { type: "status", state: "waiting" },
+      { type: "question_closed", id: "q1", reason: "The server restarted." },
+      { type: "status", state: "interrupted" },
+    ]);
+    expect(openQuestions(v)).toEqual([]);
+    expect(v.items[1]).toMatchObject({ kind: "question", closed: "The server restarted." });
+    expect(v.items.at(-1)).toMatchObject({ kind: "notice", text: expect.stringMatching(/^Interrupted/) });
+    expect(v.status).toBe("interrupted");
+  });
 });

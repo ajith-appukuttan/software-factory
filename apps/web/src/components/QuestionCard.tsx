@@ -8,6 +8,8 @@ import type { Question } from "@sf/shared";
 export function QuestionCard(props: {
   questions: Question[];
   answers?: Record<string, string>;
+  /** Why it can no longer be answered, if it can't. */
+  closed?: string;
   onAnswer: (answers: Record<string, string>) => Promise<void>;
 }) {
   const { questions, answers } = props;
@@ -15,6 +17,17 @@ export function QuestionCard(props: {
   const [other, setOther] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (props.closed && !answers) {
+    return (
+      <div className="space-y-0.5 border-l-2 border-rule pl-4 text-sm" data-testid="question-closed">
+        {questions.map((q) => (
+          <p key={q.question} className="text-ink-soft">{q.question}</p>
+        ))}
+        <p className="text-muted">Not answered. {props.closed}</p>
+      </div>
+    );
+  }
 
   if (answers) {
     return (

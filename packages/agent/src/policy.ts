@@ -173,9 +173,27 @@ function stringify(v: unknown): string | undefined {
 }
 
 /** Copy of a tool input that is safe to keep in an audit log: secrets masked, long text cut. */
+/** Secret-looking values inside text: API keys, bearer tokens, key=value credentials. */
+const SECRET_PATTERNS: [RegExp, string][] = [
+  [/\b(sk-ant-[A-Za-z0-9_-]{4})[A-Za-z0-9_-]{8,}/g, "$1[redacted]"],
+  [/\b(sk-[A-Za-z0-9]{2})[A-Za-z0-9_-]{18,}/g, "$1[redacted]"],
+  [/\b(gh[pousr]_)[A-Za-z0-9]{20,}/g, "$1[redacted]"],
+  [/\b(xox[abpr]-)[A-Za-z0-9-]{10,}/g, "$1[redacted]"],
+  [/\b(AKIA)[A-Z0-9]{16}\b/g, "$1[redacted]"],
+  [/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, "$1[redacted]"],
+  [/\b((?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&'"]+)/gi, "$1[redacted]"],
+];
+
+function redactText(s: string) {
+  return SECRET_PATTERNS.reduce((t, [re, to]) => t.replace(re, to), s);
+}
+
 export function redact(input: unknown, depth = 0): unknown {
   if (depth > 6) return "[…]";
-  if (typeof input === "string") return input.length > 2000 ? `${input.slice(0, 2000)}… (${input.length - 2000} more chars)` : input;
+  if (typeof input === "string") {
+    const t = redactText(input);
+    return t.length > 2000 ? `${t.slice(0, 2000)}… (${t.length - 2000} more chars)` : t;
+  }
   if (Array.isArray(input)) return input.slice(0, 50).map((v) => redact(v, depth + 1));
   if (input && typeof input === "object") {
     return Object.fromEntries(

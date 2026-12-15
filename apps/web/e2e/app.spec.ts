@@ -34,6 +34,9 @@ test("hand off a task, answer the agent's question, get the result", async ({ pa
     await expect(ticket.locator("[data-task-status]")).toHaveCount(4);
     await expect(ticket.locator("[data-task-status=in_progress]")).toContainText("Looking for the meeting notes");
   }
+  // The server names the task (the fake model's title replaces the first-message one).
+  await expect(page.getByRole("heading", { name: "Project Atlas weekly update" })).toBeVisible();
+  if (!isMobile) await expect(page.getByRole("navigation", { name: "Tasks" }).getByText("Project Atlas weekly update")).toBeVisible();
   await snap(page, "2-question");
 
   await question.getByRole("radio", { name: "Whole team" }).click();
@@ -88,7 +91,7 @@ test("hand off a task, answer the agent's question, get the result", async ({ pa
 
   // The task is listed with its name.
   if (isMobile) await page.getByRole("button", { name: "Show tasks" }).click();
-  await expect(page.getByRole("navigation", { name: "Tasks" }).getByText("Turn my meeting notes into a one-page update").first()).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Tasks" }).getByText("Project Atlas weekly update").first()).toBeVisible();
   if (isMobile) await snap(page, "4-drawer");
 });
 

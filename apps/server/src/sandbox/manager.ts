@@ -83,6 +83,13 @@ export class SandboxManager {
     this.timer.unref();
   }
 
+  /** Call once at startup, before any sandbox starts: clears sandboxes an earlier server process left behind. */
+  async removeStale(): Promise<string[]> {
+    const ids = ((await this.o.driver.removeStale?.()) ?? []).filter((id) => !this.running.has(id));
+    if (ids.length) this.o.log?.(`removed sandboxes left from before the restart: ${ids.join(", ")}`);
+    return ids;
+  }
+
   async shutdown() {
     clearInterval(this.timer);
     await Promise.all([...this.running.keys()].map((id) => this.stop(id)));

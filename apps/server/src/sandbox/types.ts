@@ -32,7 +32,16 @@ export interface SandboxDriver {
   start(sessionId: string, opts: StartOptions): Promise<Sandbox>;
   /** Deletes a session's workspace for good. */
   destroy(sessionId: string): Promise<void>;
+  /** Removes sandboxes left running by an earlier server process (workspaces are kept). Returns their session ids. */
+  removeStale?(): Promise<string[]>;
 }
+
+/**
+ * Where the agent SDK keeps its own state (conversation transcripts), relative to the workspace.
+ * It lives on the workspace volume so a conversation can be resumed in a new sandbox, after an
+ * idle stop or a server restart. The SDK reads it from CLAUDE_CONFIG_DIR.
+ */
+export const AGENT_STATE_DIR = ".agent";
 
 /** A delivered file's path must be a plain relative path under outputs/. */
 export function assertOutputPath(rel: string) {
