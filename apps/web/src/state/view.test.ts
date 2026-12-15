@@ -121,4 +121,31 @@ describe("applyEvent", () => {
     expect(v.items.at(-1)).toMatchObject({ kind: "notice", text: expect.stringMatching(/^Interrupted/) });
     expect(v.status).toBe("interrupted");
   });
+
+  it("lists the web pages a turn read after its answer, once each, skipping failed fetches", () => {
+    const fetch = (id: string, url: string) => ({ type: "tool_call" as const, id, name: "mcp__sf__web_fetch", input: { url } });
+    const v = fold([
+      { type: "user_message", id: "m0", text: "Price?", attachments: [] },
+      { type: "status", state: "running" },
+      { type: "tool_call", id: "s1", name: "mcp__sf__web_search", input: { query: "acme price" } },
+      { type: "tool_result", id: "s1", ok: true, summary: "Results for ..." },
+      fetch("f1", "https://acme.example/pricing"),
+      { type: "tool_result", id: "f1", ok: true, summary: "Title: Acme pricing\nURL: https://acme.example/pricing\n\n<untrusted ...>" },
+      fetch("f2", "https://acme.example/old"),
+      { type: "tool_result", id: "f2", ok: true, summary: "Title: (none)\nURL: https://www.acme.example/new\n(redirected from https://acme.example/old)" },
+      fetch("f3", "https://down.example/"),
+      { type: "tool_result", id: "f3", ok: false, summary: "Couldn't fetch https://down.example/: no response" },
+      fetch("f4", "https://acme.example/pricing"),
+      { type: "tool_result", id: "f4", ok: true, summary: "Title: Acme pricing\nURL: https://acme.example/pricing" },
+      { type: "assistant_text", id: "a1", delta: "It's $12." },
+      { type: "status", state: "done" },
+    ]);
+    expect(v.items.at(-1)).toMatchObject({
+      kind: "sources",
+      sources: [{ url: "https://acme.example/pricing", title: "Acme pricing" }, { url: "https://www.acme.example/new", title: "www.acme.example" }],
+    });
+    // A turn without web reads gets no sources row.
+    const quiet = fold([{ type: "user_message", id: "m", text: "hi", attachments: [] }, { type: "assistant_text", id: "a", delta: "hello" }, { type: "status", state: "done" }]);
+    expect(quiet.items.some((i) => i.kind === "sources")).toBe(false);
+  });
 });

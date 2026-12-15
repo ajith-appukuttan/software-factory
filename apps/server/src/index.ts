@@ -8,6 +8,8 @@ import { EventBus } from "./events/bus";
 import { createSandboxStack } from "./sandbox";
 import { SessionService } from "./sessions/service";
 import { modelTitler } from "./sessions/title";
+import { BraveSearch, WebFetcher, WebTools } from "@sf/webtools";
+import { override } from "./hostToolsOverride";
 
 const logLevel = process.env.LOG_LEVEL ?? "info";
 const dataDir = path.resolve(process.env.DATA_DIR ?? "./data");
@@ -18,12 +20,20 @@ const files = new FileStore(path.join(dataDir, "files"), new SqliteFileIndex(db)
 const converter = new PdfConverter();
 if (!converter.available) console.log("Office previews off: LibreOffice not found (set SOFFICE_PATH).");
 const apiKey = process.env.ANTHROPIC_API_KEY;
+// Web search and fetch run here, on the host: the sandbox never gets internet access for them.
+const fetcher = new WebFetcher();
+const webTools = process.env.WEB_TOOLS === "off" ? undefined : new WebTools({
+  fetcher,
+  search: process.env.BRAVE_API_KEY ? new BraveSearch(process.env.BRAVE_API_KEY) : undefined,
+});
+console.log(webTools ? `Web tools: ${webTools.available().join(", ")}${process.env.BRAVE_API_KEY ? "" : " (set BRAVE_API_KEY for web_search)"}` : "Web tools off.");
 const sessions = new SessionService({
   files,
   sessions: new SqliteSessionStore(db),
   bus,
   sandboxes: stack.manager,
   audit: new SqliteAuditLog(db),
+  hostTools: override.hostTools ?? webTools,
   model: process.env.MODEL_MAIN || undefined,
   titler: apiKey
     ? modelTitler({ apiKey, model: process.env.MODEL_FAST || "claude-haiku-5-5", baseUrl: process.env.RELAY_UPSTREAM || undefined })
@@ -56,6 +66,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     await app.close();
     await sessions.shutdown();
     await stack.close();
+    await fetcher.close();
     db.close();
     process.exit(0);
   });

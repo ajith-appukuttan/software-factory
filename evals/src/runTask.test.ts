@@ -42,6 +42,25 @@ describe("runTask", () => {
     expect(res.workspace).toBeUndefined(); // cleaned up after a pass
   });
 
+  it("gives the agent the web tools (and the web rules) when asked, with limits per task run", async () => {
+    let runs = 0;
+    const web = { available: () => ["web_fetch"], forRun: () => (runs++, async () => ({ ok: true, content: "page" })) };
+    const [task] = await loadTasks(["web-pricing"]);
+    const seen: Pick<RunAgentOptions, "mcpServers" | "web">[] = [];
+    await runTask(task!, { runDir, rubric: false, web, agent: async function* (o) {
+      seen.push({ mcpServers: o.mcpServers, web: o.web });
+      yield { type: "status", state: "done" };
+    } });
+    await runTask(task!, { runDir, rubric: false, agent: async function* (o) {
+      seen.push({ mcpServers: o.mcpServers, web: o.web });
+      yield { type: "status", state: "done" };
+    } });
+    expect(seen[0]!.web).toBe(true);
+    expect(Object.keys(seen[0]!.mcpServers ?? {})).toEqual(["sf"]);
+    expect(seen[1]).toEqual({ mcpServers: undefined, web: undefined });
+    expect(runs).toBe(1);
+  });
+
   it("copies inputs into uploads", async () => {
     const [task] = await loadTasks(["pdf-extract"]);
     let sawInput = false;

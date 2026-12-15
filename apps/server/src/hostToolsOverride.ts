@@ -1,0 +1,7 @@
+import type { HostTools } from "./sessions/service";
+
+/**
+ * Lets scripts that start the real server (dev:fake) swap in their own host tools, e.g. a fake search
+ * and a local demo site. Code only: there is deliberately no environment switch for this.
+ */
+export const override: { hostTools?: HostTools } = {};

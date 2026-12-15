@@ -8,6 +8,8 @@ describe("toolLabel", () => {
     expect(toolLabel("mcp__gmail__search_threads", {})).toEqual({ verb: "Used gmail", target: "search threads" });
     expect(toolLabel("Mystery", {})).toEqual({ verb: "Used Mystery" });
     expect(toolLabel("mcp__sf__send_file", { path: "outputs/report.docx" })).toEqual({ verb: "Sent", target: "outputs/report.docx" });
+    expect(toolLabel("mcp__sf__web_search", { query: "acme pricing" })).toEqual({ verb: "Searched the web for", target: "acme pricing" });
+    expect(toolLabel("mcp__sf__web_fetch", { url: "https://www.acme.example/pricing" })).toEqual({ verb: "Read", target: "acme.example/pricing" });
     expect(toolLabel("Skill", { skill: "sf:xlsx" })).toEqual({ verb: "Loaded guidance for", target: "Excel workbooks" });
     expect(toolLabel("Skill", { skill: "sf:custom" })).toEqual({ verb: "Loaded guidance for", target: "custom" });
   });

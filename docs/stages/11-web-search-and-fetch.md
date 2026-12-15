@@ -108,14 +108,52 @@ Eval: "Compare the current pricing of three named SaaS tools" → table with fig
 ## Done when
 
 - [ ] Research evals return current figures with working links.
-- [ ] Sandbox network is still closed to the general web.
-- [ ] SSRF tests pass.
+- [x] Sandbox network is still closed to the general web.
+- [x] SSRF tests pass.
 
 ## Risks
 
 - **Sites blocking server fetches:** fall back to the browser tool (Stage 13) for important pages.
 - **Paywalled or legally restricted content:** respect the provider's and sites' terms; don't try to bypass blocks.
 - **Search quality varies by provider:** keep the interface so you can switch.
+
+## As built
+
+- **Custom tools proxied to the host**, as recommended. The runner offers `mcp__sf__web_search` and
+  `mcp__sf__web_fetch` (only those the host lists in the start message's `config.hostTools`); their handlers
+  send `host_tool` and wait for `host_tool_result` (2-minute limit; stopping a run answers them). They pass
+  `canUseTool` first (tier `auto`, unchanged). The host answers only tools it offers. The SDK's own
+  `WebSearch`/`WebFetch` stay off, and the sandbox network is unchanged (the Docker network tests still pass).
+- **`packages/webtools`** instead of `apps/server/src/web`: the evals run the agent without a server and need
+  the same code. `WebTools.forRun()` gives each agent run its own limits (50 searches, 200 fetches); the
+  server makes one per run and the evals one per task.
+- **Search:** Brave Search API behind `SearchProvider` (`BRAVE_API_KEY`). Without a key only `web_fetch` is
+  offered and the server says so at startup; `WEB_TOOLS=off` turns both off. `onSearch` is there for billing
+  (Stage 16).
+- **SSRF guard:** Node's `BlockList` with private, loopback, link-local/metadata, CGNAT, multicast,
+  documentation and reserved ranges, IPv4-mapped and NAT64 IPv6 checked as IPv4. The check runs inside
+  undici's DNS lookup, so the address checked is the address connected to (no DNS-rebinding gap), on every
+  redirect (manual, max 5). Literal IPs are checked before connecting (they skip DNS); `localhost`, `.local`,
+  `.internal` names are refused; only ports 80/443/8080/8443; no credentials in URLs.
+- **Extraction:** jsdom (no scripts, no subresources) → Readability → Turndown. Hidden elements
+  (`display:none`, `hidden`, `aria-hidden`, zero-size text) are removed first, which takes away the easiest
+  prompt-injection trick; the content is still wrapped as untrusted. PDFs via `unpdf`, page by page; JSON
+  pretty-printed; charset from the header or `<meta>`. Other types are refused with their type.
+- **Limits:** 15 s, 5 MB (the download stops and the result says so), 40,000 characters per call with an
+  `offset` for the rest (served from the cache). In-memory cache, 15 minutes, 100 pages.
+- **Not done:** `robots.txt` (optional in the plan); a red-team eval with a hostile page (the end-to-end
+  test shows an injected line arrives inside the untrusted wrapper; a model run is needed to show the agent
+  ignores it).
+- **UI:** "Searched the web for …" and "Read acme.com/pricing" in the log; after a turn that read pages, a
+  **Sources** row with one link per page (title from the page; opens in a new tab with `noopener`).
+- **Evals:** `web-pricing` (Notion, Asana, Trello): checks the table, prices, at least three sites and a link
+  to each vendor's own site; the rubric judges whether the figures were looked up. `--no-web` runs without.
+- **Tests:** SSRF table and every refusal from the plan (metadata IP, redirects to localhost / a private IP /
+  a name resolving privately, local names, schemes, ports, credentials); 20 MB stopped at 5 MB; article to
+  clean markdown without nav, ads or hidden instructions; fake closing tags removed; cache and paging; PDF,
+  JSON, charsets, refused types, 404, timeouts; Brave client; per-run limits; host side of the protocol;
+  end to end with the real runner and SDK (search → fetch → answer with sources); browser test for the
+  Sources row.
 
 ## Next
 

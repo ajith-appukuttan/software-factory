@@ -120,3 +120,24 @@ test("a missing task says so", async ({ page }) => {
   await page.goto("/s/s_doesnotexist");
   await expect(page.getByText("This task doesn't exist any more.")).toBeVisible();
 });
+
+test("a question that needs the web is answered with sources", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Message").fill("What does the Acme Team plan cost?");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/s\/s_/);
+
+  const log = page.getByTestId("tool-log").first();
+  await expect(log).toContainText("Searched the web for Acme Team plan price");
+  await expect(log).toContainText("Read acme.demo.test");
+  await expect(page.getByText("costs $12 per user per month")).toBeVisible();
+
+  // The pages it read, as links that open in a new tab.
+  const sources = page.getByRole("region", { name: "Sources" });
+  await expect(sources).toBeVisible();
+  const link = sources.getByRole("link", { name: /acme\.demo\.test\s*Acme pricing/ });
+  await expect(link).toHaveAttribute("href", /^http:\/\/acme\.demo\.test:\d+\/pricing$/);
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", /noopener/);
+  await snap(page, "5-sources");
+});

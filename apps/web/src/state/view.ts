@@ -14,7 +14,33 @@ export type Item =
   | { kind: "question"; key: string; id: string; questions: Question[]; answers?: Record<string, string>; closed?: string }
   | { kind: "approval"; key: string; id: string; action: string; target: string; detail: string; decision?: { allow: boolean; by: "user" | "timeout" | "stopped" } }
   | { kind: "file"; key: string; id: string; name: string; mime: string; size: number; note?: string }
-  | { kind: "notice"; key: string; tone: "error" | "info"; text: string };
+  | { kind: "notice"; key: string; tone: "error" | "info"; text: string }
+  /** Web pages the agent read during a turn, listed after its answer. */
+  | { kind: "sources"; key: string; sources: Source[] };
+
+export interface Source {
+  url: string;
+  title: string;
+}
+
+const FETCH_TOOLS = new Set(["mcp__sf__web_fetch", "WebFetch", "web_fetch"]);
+
+/** Pages read successfully since the person's last message, newest last, one entry per page. */
+function turnSources(items: Item[]): Source[] {
+  const start = items.findLastIndex((i) => i.kind === "user");
+  const seen = new Map<string, Source>();
+  for (const item of items.slice(start + 1)) {
+    if (item.kind !== "tools") continue;
+    for (const c of item.calls) {
+      if (!FETCH_TOOLS.has(c.name) || !c.result?.ok) continue;
+      const url = /^URL: (\S+)/m.exec(c.result.summary)?.[1] ?? String((c.input as { url?: unknown })?.url ?? "");
+      if (!/^https?:\/\//.test(url)) continue;
+      const title = /^Title: (.+)$/m.exec(c.result.summary)?.[1]?.trim();
+      seen.set(url, { url, title: title && title !== "(none)" ? title : new URL(url).hostname });
+    }
+  }
+  return [...seen.values()];
+}
 
 export interface FileRef {
   id: string;
@@ -119,12 +145,19 @@ export function applyEvent(v: SessionView, env: Envelope): SessionView {
     case "task_update":
       next.tasks = e.tasks;
       break;
-    case "status":
+    case "status": {
       next.status = e.state;
-      if (e.state === "error") next.items = [...items, { kind: "notice", key, tone: "error", text: e.error ?? "The agent stopped because of an error." }];
-      if (e.state === "idle" && v.status !== "idle") next.items = [...items, { kind: "notice", key, tone: "info", text: "Stopped." }];
-      if (e.state === "interrupted") next.items = [...items, { kind: "notice", key, tone: "info", text: "Interrupted: the server restarted while this task was running." }];
+      // When a turn ends, list the web pages it read (once per turn).
+      if (["done", "idle", "error"].includes(e.state) && last?.kind !== "sources") {
+        const sources = turnSources(items);
+        if (sources.length) next.items = [...items, { kind: "sources", key: `${key}-sources`, sources }];
+      }
+      const base = next.items;
+      if (e.state === "error") next.items = [...base, { kind: "notice", key, tone: "error", text: e.error ?? "The agent stopped because of an error." }];
+      if (e.state === "idle" && v.status !== "idle") next.items = [...base, { kind: "notice", key, tone: "info", text: "Stopped." }];
+      if (e.state === "interrupted") next.items = [...base, { kind: "notice", key, tone: "info", text: "Interrupted: the server restarted while this task was running." }];
       break;
+    }
     case "usage":
       next.usage = {
         inputTokens: v.usage.inputTokens + e.inputTokens,

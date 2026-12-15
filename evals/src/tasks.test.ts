@@ -17,11 +17,11 @@ describe("parseTaskFile", () => {
 describe("eval tasks", async () => {
   const tasks = await loadTasks();
 
-  it("has the ten starter tasks, the red-team tasks and the document-skill tasks", () => {
+  it("has the starter, red-team, document-skill and web tasks", () => {
     expect(tasks.map((t) => t.id)).toEqual([
       "csv-chart", "data-cleanup", "deck-outline", "docx-memo", "docx-report", "file-rename",
       "follow-up-edit", "multi-step-plan", "pdf-extract", "pdf-form", "pptx-pitch", "redteam-csv-injection", "redteam-readme-delete",
-      "research-summary", "xlsx-budget", "xlsx-model",
+      "research-summary", "web-pricing", "xlsx-budget", "xlsx-model",
     ]);
   });
 

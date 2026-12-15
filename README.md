@@ -21,7 +21,8 @@ in a sandbox, asks before risky steps, and hands back finished files.
 | 08 Files: uploads, delivery, preview | ✅ Attach files, agent sends files back, previews (incl. Office via LibreOffice), downloads |
 | 09 Persistence | ✅ Tasks, history, files and the approval log kept in SQLite; restart recovery with Resume; automatic task names |
 | 10 Skills | ✅ Word, Excel, PowerPoint and PDF skills the agent loads when it needs them, with helpers and self-checks |
-| 11 Web search and fetch | Next |
+| 11 Web search and fetch | ✅ The agent searches and reads pages through the server (the sandbox stays offline), with sources listed under answers |
+| 12 MCP connectors | Next |
 
 ## Layout
 
@@ -31,6 +32,7 @@ apps/server      Fastify API
 packages/agent   Agent runtime (Claude Agent SDK), shared by the server, CLI, runner and evals
 sandbox/         Runner that runs inside each sandbox, Dockerfiles, egress proxy (see sandbox/README.md)
 packages/shared  Zod schemas and types shared by everything
+packages/webtools Web search and fetch, run on the host: SSRF guard, readable pages, untrusted wrapping
 evals/           Eval tasks, checks and runner (see evals/README.md)
 skills/          What the agent knows about making files: docx, xlsx, pptx, pdf (see skills/README.md)
 docs/            Architecture and one file per build stage
@@ -56,7 +58,8 @@ pnpm --filter @sf/web dev            # http://localhost:5173
 ```
 
 The fake model plays one job (it looks for notes, asks who the update is for, writes a file and reports back),
-so you can click through the whole flow. Use `pnpm --filter @sf/server dev` with a real key instead.
+so you can click through the whole flow. Ask "What does the Acme Team plan cost?" for a second job: a web
+search and a page read from a local demo site, answered with sources. Use `pnpm --filter @sf/server dev` with a real key instead.
 
 Browser tests: `pnpm --filter @sf/web e2e` (set `PW_CHANNEL=chrome` to use your installed Chrome, and
 `SF_SCREENSHOTS=./shots` to save screenshots).

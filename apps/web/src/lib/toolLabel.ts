@@ -29,10 +29,12 @@ export function toolLabel(name: string, input: unknown): { verb: string; target?
       return { verb: "Asked you a question" };
     case "WebSearch":
     case "web_search":
+    case "mcp__sf__web_search":
       return { verb: "Searched the web for", target: typeof i.query === "string" ? i.query : undefined };
     case "WebFetch":
     case "web_fetch":
-      return { verb: "Read", target: typeof i.url === "string" ? i.url : undefined };
+    case "mcp__sf__web_fetch":
+      return { verb: "Read", target: typeof i.url === "string" ? i.url.replace(/^https?:\/\/(www\.)?/, "") : undefined };
     default: {
       const mcp = /^mcp__([^_]+)__(.+)$/.exec(name);
       if (mcp) return { verb: `Used ${mcp[1]}`, target: mcp[2]!.replace(/_/g, " ") };

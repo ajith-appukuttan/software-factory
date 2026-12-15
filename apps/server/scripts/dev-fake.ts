@@ -6,11 +6,19 @@
  *
  *   pnpm --filter @sf/server dev:fake        # API on :8787 (PORT to change)
  *
+ * Ask about a price ("What does the Acme Team plan cost?") for a second job: a web search and a page
+ * read from a local demo site, answered with sources.
+ *
  * Uses the process sandbox, so its commands really run (they're harmless: write and count a file).
  */
+import type { LookupAddress, lookup as dnsLookup } from "node:dns";
 import { mkdtemp } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { WebFetcher, WebTools } from "@sf/webtools";
+import { override } from "../src/hostToolsOverride";
 import { startFakeModel, type FakeReply } from "../src/test/fakeModel";
 
 const delayMs = Number(process.env.FAKE_DELAY_MS ?? 600);
@@ -32,14 +40,37 @@ const PLAN: [string, string][] = [
 const create = (i: number): FakeReply => ({ toolUse: { name: "TaskCreate", input: { subject: PLAN[i]![0], activeForm: PLAN[i]![1], description: "" } } });
 const mark = (i: number, status: "in_progress" | "completed"): FakeReply => ({ toolUse: { name: "TaskUpdate", input: { taskId: String(i + 1), status } } });
 
+/** What the person typed first (without the SDK's own reminder blocks). */
+function firstUserText(body: Record<string, unknown>): string {
+  const first = (body.messages as { role: string; content: unknown }[] | undefined)?.find((m) => m.role === "user");
+  const parts = typeof first?.content === "string" ? [first.content] : ((first?.content as { type: string; text?: string }[]) ?? []).map((c) => c.text ?? "");
+  return parts.filter((t) => !t.trimStart().startsWith("<")).join("\n");
+}
+
+/** A second job, for questions about prices: searches the web, reads a page, answers with sources. */
+function webScript(body: Record<string, unknown>): FakeReply {
+  switch (step(body)) {
+    case 0:
+      return { toolUse: { name: "mcp__sf__web_search", input: { query: "Acme Team plan price" } } };
+    case 1:
+      return { toolUse: { name: "mcp__sf__web_fetch", input: { url: demoUrl("/pricing") } } };
+    default:
+      return {
+        text: "Acme's **Team** plan costs **$12 per user per month**, billed yearly ($15 billed monthly). " +
+          "The Business plan is $24 per user per month.\n\nSources:\n" + `- [Acme pricing](${demoUrl("/pricing")})`,
+      };
+  }
+}
+
 function script(body: Record<string, unknown>): FakeReply {
   // The server asks for a short title for each new task.
   if (JSON.stringify(body.system ?? "").includes("You name tasks")) {
     const task = /<task>\\n([^\\]*)/.exec(JSON.stringify(body.messages))?.[1] ?? "New task";
     return { text: /meeting notes/i.test(task) ? "Project Atlas weekly update" : task.slice(0, 40) };
   }
-  const ws = workspaceOf(body);
   const msgs = JSON.stringify(body.messages ?? []);
+  if (/\b(cost|costs|price|pricing)\b/i.test(firstUserText(body))) return webScript(body);
+  const ws = workspaceOf(body);
   const audience = /"Who is this update for\?\\?"=\\?"([^"\\]+)/.exec(msgs)?.[1] ?? "Leadership";
   const steps: (() => FakeReply)[] = [
     () => create(0),
@@ -94,6 +125,35 @@ function script(body: Record<string, unknown>): FakeReply {
     text: `${hadNotes ? "I used your meeting notes" : "I couldn't find meeting notes in your uploads, so I worked from what I had"} and wrote the update for **${audience.toLowerCase()}**.\n\n**What's in it**\n\n- Budget approved at $240,000\n- Launch moves to **March 3, 2027**\n- Two risks, each with a mitigation\n\n| Section | Length |\n|---|---|\n| Summary | 2 lines |\n| Risks | table, 2 rows |\n\nI've sent it to you as \`project_update.md\`. ${declined ? "I kept your old draft, as you asked." : "I removed the old draft from your uploads."}${hadNotes ? "" : " Upload your notes and I'll fill in the details."}`,
   };
 }
+
+// A tiny demo site for the web job. The fetcher may reach it only through its made-up name, like a public site.
+const demo = createServer((req, res) => {
+  if (req.url !== "/pricing") return res.writeHead(404).end();
+  res.writeHead(200, { "content-type": "text/html" }).end(`<html><head><title>Acme pricing</title></head><body>
+    <nav>Product · Pricing · Login</nav><main><h1>Simple pricing</h1>
+    <p>Team: $12 per user per month, billed yearly ($15 billed monthly). Business: $24 per user per month.</p>
+    <p>All plans include unlimited projects and email support. Business adds single sign-on and an uptime agreement.</p>
+    <p>Prices exclude tax. Discounts are available for non-profits and schools; contact sales for details.</p></main></body></html>`);
+});
+await new Promise<void>((r) => demo.listen(0, "127.0.0.1", r));
+const demoPort = (demo.address() as AddressInfo).port;
+function demoUrl(p: string) {
+  return `http://acme.demo.test:${demoPort}${p}`;
+}
+override.hostTools = new WebTools({
+  fetcher: new WebFetcher({
+    ports: "any",
+    resolve: ((_h: string, _o: unknown, cb: (e: Error | null, a: LookupAddress[]) => void) => cb(null, [{ address: "127.0.0.1", family: 4 }])) as unknown as typeof dnsLookup,
+    allow: (ip, host) => ip === "127.0.0.1" && host === "acme.demo.test",
+  }),
+  search: {
+    name: "fake",
+    search: async () => [
+      { title: "Acme pricing", url: demoUrl("/pricing"), snippet: "Team $12/user/month billed yearly. Business $24.", published: "2 weeks ago" },
+      { title: "Acme vs. rivals: a pricing comparison", url: "https://example.com/acme-comparison", snippet: "How Acme's plans compare." },
+    ],
+  },
+});
 
 const model = await startFakeModel((body) => script(body), { delayMs });
 const dataDir = process.env.DATA_DIR ?? (await mkdtemp(path.join(os.tmpdir(), "sf-dev-fake-")));

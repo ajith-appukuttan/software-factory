@@ -75,5 +75,7 @@ export interface RunFile {
   model: string;
   /** Skills the agent could load ([] for a --no-skills baseline; missing in runs before Stage 10). */
   skills?: string[];
+  /** Web tools the agent had ([] for --no-web; missing in runs before Stage 11). */
+  web?: string[];
   results: TaskResult[];
 }

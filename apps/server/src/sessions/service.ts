@@ -30,10 +30,21 @@ export interface SessionServiceOptions {
   /** How long an approval waits before it counts as declined. Default 30 minutes. */
   approvalTimeoutMs?: number;
   model?: string;
+  /**
+   * Tools the host runs for the agent (web search and fetch), so the sandbox needs no internet.
+   * Without them the agent has no web tools.
+   */
+  hostTools?: HostTools;
   /** Names a task from its first message. Without one, the message itself (shortened) is the title. */
   titler?: Titler;
   textBatchMs?: number;
   log?: (m: string) => void;
+}
+
+/** Host-run tools: which are on offer, and a handler with fresh limits for each run. */
+export interface HostTools {
+  available(): readonly string[];
+  forRun(): (name: string, input: unknown) => Promise<{ ok: boolean; content: string }>;
 }
 
 /** Something the run is paused on until the person responds. */
@@ -51,6 +62,8 @@ interface Live {
   running: boolean;
   batcher: TextBatcher;
   pending: Map<string, Pending>;
+  /** Runs host tools for the current run (its own limits); replaced when a new run starts. */
+  hostCall?: (name: string, input: unknown) => Promise<{ ok: boolean; content: string }>;
 }
 
 export const newId = (prefix: string) => `${prefix}_${randomBytes(9).toString("base64url").replace(/[^A-Za-z0-9]/g, "x")}`;
@@ -220,10 +233,12 @@ export class SessionService {
         return;
       }
       live.running = true;
+      live.hostCall = this.o.hostTools?.forRun();
       await this.setStatus(id, "running");
       if (!live.started) {
         live.started = true;
-        live.sandbox.conn.send({ t: "start", prompt, resume: s.sdkSessionId ?? undefined, config: { model: this.o.model } });
+        const config = { model: this.o.model, ...(this.o.hostTools ? { hostTools: [...this.o.hostTools.available()] } : {}) };
+        live.sandbox.conn.send({ t: "start", prompt, resume: s.sdkSessionId ?? undefined, config });
       } else {
         live.sandbox.conn.send({ t: "message", text: prompt });
       }
@@ -325,6 +340,20 @@ export class SessionService {
 
   // ---- internals ------------------------------------------------------------
 
+  /** Runs a tool the sandbox can't (it has no internet) and sends the result back to the runner. */
+  private async runHostTool(id: string, live: Live, reqId: string, name: string, input: Record<string, unknown>) {
+    let r: { ok: boolean; content: string };
+    if (!this.o.hostTools?.available().includes(name) || !live.hostCall) r = { ok: false, content: `${name} isn't available.` };
+    else {
+      try {
+        r = await live.hostCall(name, input);
+      } catch (err) {
+        r = { ok: false, content: `${name} failed: ${err instanceof Error ? err.message : String(err)}` };
+      }
+    }
+    if (this.live.get(id) === live) live.sandbox.conn.send({ t: "host_tool_result", reqId, ok: r.ok, content: r.content });
+  }
+
   private async ensureLive(id: string): Promise<Live> {
     // The manager owns sandbox lifetimes (it may have stopped an idle one), so ask it for
     // the current sandbox and only reuse our state if it's the same one.
@@ -362,6 +391,9 @@ export class SessionService {
             break;
           case "file_ready":
             await this.deliver(id, live, m.path, m.note);
+            break;
+          case "host_tool":
+            void this.runHostTool(id, live, m.reqId, m.name, m.input);
             break;
           case "exit":
             live.batcher.flush();

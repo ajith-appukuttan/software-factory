@@ -11,6 +11,8 @@ export const RunConfig = z.object({
   maxTurns: z.number().int().positive().optional(),
   /** How the system prompt names the working folder. Defaults to /workspace. */
   workspaceLabel: z.string().optional(),
+  /** Tools the host runs on the agent's behalf (e.g. web_search, web_fetch). The runner offers only these. */
+  hostTools: z.array(z.string()).optional(),
 });
 export type RunConfig = z.infer<typeof RunConfig>;
 
@@ -26,6 +28,8 @@ export const HostMsg = z.discriminatedUnion("t", [
     updatedInput: z.record(z.string(), z.unknown()).optional(),
   }),
   z.object({ t: z.literal("stop") }),
+  /** The answer to a host_tool request. content is the text the agent sees. */
+  z.object({ t: z.literal("host_tool_result"), reqId: z.string(), ok: z.boolean(), content: z.string() }),
 ]);
 export type HostMsg = z.infer<typeof HostMsg>;
 
@@ -36,6 +40,8 @@ export const RunnerMsg = z.discriminatedUnion("t", [
   z.object({ t: z.literal("sdk_session"), sdkSessionId: z.string() }),
   /** The agent delivered a file (send_file). path is relative to the workspace, under outputs/. */
   z.object({ t: z.literal("file_ready"), path: z.string(), note: z.string().optional() }),
+  /** The agent called a tool the host runs (web_search, web_fetch): the sandbox has no internet. */
+  z.object({ t: z.literal("host_tool"), reqId: z.string(), name: z.string(), input: z.record(z.string(), z.unknown()) }),
   /** The current run finished. The runner stays up for follow-up messages until stdin closes. */
   z.object({ t: z.literal("exit"), reason: z.enum(["done", "stopped", "error"]), error: z.string().optional() }),
 ]);

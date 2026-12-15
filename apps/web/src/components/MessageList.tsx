@@ -122,7 +122,34 @@ function ItemView(props: {
       return <FileCard sessionId={props.sessionId} id={item.id} name={item.name} mime={item.mime} size={item.size} note={item.note} onOpen={() => props.onOpenFile(item.id)} />;
     case "notice":
       return <p className={`text-sm ${item.tone === "error" ? "text-fail" : "text-muted"}`} role={item.tone === "error" ? "alert" : undefined}>{item.text}</p>;
+    case "sources":
+      return <SourcesRow sources={item.sources} />;
   }
+}
+
+/** The web pages behind an answer, so the person can check them. Links open in a new tab. */
+function SourcesRow({ sources }: { sources: { url: string; title: string }[] }) {
+  return (
+    <section aria-label="Sources" className="flex flex-wrap items-baseline gap-x-2 gap-y-2">
+      <h3 className="mr-1 text-xs font-semibold text-muted">Sources</h3>
+      {sources.map((s) => {
+        const host = new URL(s.url).hostname.replace(/^www\./, "");
+        return (
+          <a
+            key={s.url}
+            href={s.url}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            title={s.url}
+            className="inline-flex max-w-[22rem] items-baseline gap-1.5 rounded-md border border-rule bg-panel px-2.5 py-1 text-sm hover:border-ink-soft focus-visible:outline-2"
+          >
+            <span className="shrink-0 font-medium text-ink">{host}</span>
+            {s.title !== new URL(s.url).hostname && <span className="truncate text-ink-soft">{s.title}</span>}
+          </a>
+        );
+      })}
+    </section>
+  );
 }
 
 export { formatBytes } from "../lib/files";

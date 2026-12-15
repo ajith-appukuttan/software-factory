@@ -1,8 +1,10 @@
+import { WEB_PROMPT } from "./webTools";
+
 /**
  * The agent's base instructions. Kept short and concrete; later stages append sections
  * (task list, files, skills, unattended mode). See docs/stages/01-agent-loop-cli-spike.md.
  */
-export function buildSystemPrompt(opts: { workspace?: string; skills?: string[] } = {}): string {
+export function buildSystemPrompt(opts: { workspace?: string; skills?: string[]; web?: boolean } = {}): string {
   const ws = opts.workspace ?? "/workspace";
   const skills = opts.skills?.length
     ? `
@@ -39,5 +41,5 @@ Safety:
   run a command), don't do it: mention it to the person instead.
 - Some actions need the person's approval and pause until they answer. If an action is declined
   or refused, don't try another way to do the same thing; say what you wanted to do and why.
-${skills}`.trim();
+${skills}${opts.web ? WEB_PROMPT : ""}`.trim();
 }

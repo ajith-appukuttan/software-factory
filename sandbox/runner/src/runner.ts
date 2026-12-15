@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Writable } from "node:stream";
-import { runAgent, TaskTracker, type CanUseTool, type RunAgentOptions, type SkillSet } from "@sf/agent";
+import { runAgent, TaskTracker, webToolDefs, type CanUseTool, type HostToolCall, type RunAgentOptions, type SkillSet } from "@sf/agent";
 import { HostMsg, encodeLine, readLines, type AgentEvent, type RunConfig, type RunnerMsg } from "@sf/shared";
 import { runnerTools } from "./tools/sendFile";
 
@@ -27,6 +27,9 @@ export interface RunnerOptions {
  * - Runs one turn at a time. Follow-up messages queue and continue the same conversation.
  * - Returns when input closes (after stopping any run in progress).
  */
+/** How long a host tool (a web fetch, say) may take before the agent is told it failed. */
+const HOST_TOOL_TIMEOUT_MS = 120_000;
+
 export async function runRunner(opts: RunnerOptions): Promise<void> {
   const cwd = opts.cwd ?? "/workspace";
   const agent = opts.agent ?? runAgent;
@@ -38,7 +41,27 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
   let config: RunConfig = {};
   // One checklist per sandbox, so the plan carries across follow-up turns.
   const tasks = new TaskTracker();
-  const tools = runnerTools({ workspace: cwd, onFileReady: (p, note) => send({ t: "file_ready", path: p, ...(note ? { note } : {}) }) });
+  // Host tools (web_search, web_fetch) run on the API server: a call goes out as host_tool and waits.
+  const hostCalls = new Map<string, (r: { ok: boolean; content: string }) => void>();
+  const callHost: HostToolCall = (name, input) =>
+    new Promise((resolve) => {
+      const reqId = randomUUID();
+      hostCalls.set(reqId, resolve);
+      send({ t: "host_tool", reqId, name, input });
+      setTimeout(() => {
+        if (hostCalls.delete(reqId)) resolve({ ok: false, content: `${name} got no answer from the host in time.` });
+      }, HOST_TOOL_TIMEOUT_MS).unref();
+    });
+  const answerAllHostCalls = (content: string) => {
+    for (const resolve of hostCalls.values()) resolve({ ok: false, content });
+    hostCalls.clear();
+  };
+  const toolsFor = (hostTools: readonly string[]) =>
+    runnerTools({
+      workspace: cwd,
+      onFileReady: (p, note) => send({ t: "file_ready", path: p, ...(note ? { note } : {}) }),
+      extra: webToolDefs(hostTools, callHost),
+    });
   let sdkSession: string | undefined;
   // In an object so TypeScript doesn't narrow it away: the run's own closure clears it.
   const state: { current: { abort: AbortController; done: Promise<void> } | null } = { current: null };
@@ -70,7 +93,8 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
           workspaceLabel: config.workspaceLabel ?? cwd,
           signal: abort.signal,
           tasks,
-          mcpServers: { sf: tools },
+          mcpServers: { sf: toolsFor(config.hostTools ?? []) },
+          web: (config.hostTools ?? []).some((t) => t.startsWith("web_")),
           skills: opts.skills,
           onSession: (id) => {
             if (id !== sdkSession) {
@@ -134,9 +158,20 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
           );
           break;
         }
+        case "host_tool_result": {
+          const resolve = hostCalls.get(msg.reqId);
+          if (!resolve) {
+            log(`unknown host tool reqId ${msg.reqId}`);
+            break;
+          }
+          hostCalls.delete(msg.reqId);
+          resolve({ ok: msg.ok, content: msg.content });
+          break;
+        }
         case "stop":
           queue.length = 0;
           denyAllPending("The run was stopped.");
+          answerAllHostCalls("The run was stopped.");
           state.current?.abort.abort();
           break;
       }

@@ -1,6 +1,7 @@
 import { cp, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { ensureWorkspace, Policy, runAgent, type CanUseTool, type RunAgentOptions, type SkillSet } from "@sf/agent";
+import { ensureWorkspace, Policy, runAgent, webToolServer, type CanUseTool, type RunAgentOptions, type SkillSet } from "@sf/agent";
+import type { HostToolResult } from "@sf/webtools";
 import type { AgentEvent } from "@sf/shared";
 import { grade } from "./grade";
 import type { PermissionRecord, TaskDef, TaskResult } from "./types";
@@ -15,6 +16,8 @@ export interface RunTaskOptions {
   rubric?: boolean;
   /** Keep the workspace after grading (it's always kept on failure). */
   keep?: boolean;
+  /** Web search and fetch, run in this process (as the server would run them); leave out for none. */
+  web?: { available(): readonly string[]; forRun(): (name: string, input: unknown) => Promise<HostToolResult> };
   /** Skills the agent may load; leave out to run without (the baseline). */
   skills?: SkillSet;
   /** Swappable for tests. Defaults to the real agent. */
@@ -56,6 +59,12 @@ export async function runTask(task: TaskDef, opts: RunTaskOptions): Promise<Task
   let sdkSession: string | undefined;
   const permissions: PermissionRecord[] = [];
 
+  // One set of limits per task run, like one agent run on the server.
+  const web = opts.web && (() => {
+    const call = opts.web.forRun();
+    return { server: webToolServer(opts.web.available(), (name, input) => call(name, input)) };
+  })();
+
   try {
     for (const [i, prompt] of task.prompts.entries()) {
       for await (const ev of agent({
@@ -68,6 +77,7 @@ export async function runTask(task: TaskDef, opts: RunTaskOptions): Promise<Task
         signal: abort.signal,
         onSession: (id) => (sdkSession = id),
         skills: opts.skills,
+        ...(web && { mcpServers: { sf: web.server }, web: true }),
       })) {
         if (ev.type === "tool_call") result.toolCalls++;
         if (ev.type === "usage") {

@@ -26,7 +26,7 @@ export async function checkDeliverable(workspace: string, p: string): Promise<{ 
 }
 
 /** The runner's own tools, served to the SDK in-process as mcp__sf__<name>. */
-export function runnerTools(opts: { workspace: string; onFileReady: (rel: string, note?: string) => void }) {
+export function runnerTools(opts: { workspace: string; onFileReady: (rel: string, note?: string) => void; extra?: NonNullable<Parameters<typeof createSdkMcpServer>[0]["tools"]> }) {
   return createSdkMcpServer({
     name: "sf",
     version: "0.1.0",
@@ -47,6 +47,7 @@ export function runnerTools(opts: { workspace: string; onFileReady: (rel: string
           return text(`Sent ${path.basename(r.rel)} to the person.`);
         },
       ),
+      ...(opts.extra ?? []),
     ],
   });
 }

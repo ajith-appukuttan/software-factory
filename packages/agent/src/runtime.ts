@@ -31,6 +31,8 @@ export interface RunAgentOptions {
    * the folder through $SF_SKILLS.
    */
   skills?: SkillSet;
+  /** True when web tools are among the MCP tools: adds the web rules (sources, untrusted pages) to the prompt. */
+  web?: boolean;
   /** Follows the agent's checklist. Pass the same one to every turn of a session. */
   tasks?: TaskTracker;
   /** Called once with the SDK's session id, so a later run can resume it. */
@@ -57,7 +59,7 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
       options: {
         cwd: opts.cwd,
         model: opts.model ?? (process.env.MODEL_MAIN || undefined),
-        systemPrompt: buildSystemPrompt({ workspace: opts.workspaceLabel ?? opts.cwd, skills: skills?.skills.map((s) => s.id) }),
+        systemPrompt: buildSystemPrompt({ workspace: opts.workspaceLabel ?? opts.cwd, skills: skills?.skills.map((s) => s.id), web: opts.web }),
         tools: skills ? [...AGENT_TOOLS, "Skill"] : AGENT_TOOLS,
         ...(skills && {
           plugins: [{ type: "local" as const, path: skills.root }],

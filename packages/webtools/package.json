@@ -1,0 +1,30 @@
+{
+  "name": "@sf/webtools",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Web search and fetch, run on the host (never in the sandbox): SSRF guard, readable markdown, untrusted wrapping, cache.",
+  "types": "src/index.ts",
+  "main": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mozilla/readability": "0.6.0",
+    "jsdom": "31.3.0",
+    "turndown": "7.2.5",
+    "undici": "8.14.1",
+    "unpdf": "3.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/jsdom": "30.0.0",
+    "@types/node": "^26.6.11",
+    "@types/turndown": "5.0.6",
+    "vitest": "^5.1.2"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}
