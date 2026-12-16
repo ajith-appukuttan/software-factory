@@ -485,6 +485,9 @@ importers:
       '@sf/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      playwright-core:
+        specifier: 1.65.2
+        version: 1.65.2
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
@@ -492,6 +495,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@sf/webtools':
+        specifier: workspace:*
+        version: link:../../packages/webtools
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11

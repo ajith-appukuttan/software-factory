@@ -19,7 +19,7 @@ const logLevel = process.env.LOG_LEVEL ?? "info";
 const dataDir = path.resolve(process.env.DATA_DIR ?? "./data");
 const db = openDb(path.join(dataDir, "app.db"));
 const bus = new EventBus(new SqliteEventStore(db));
-const stack = await createSandboxStack(process.env, { log: (m) => console.log(m) });
+const stack = await createSandboxStack(process.env, { log: (m) => console.log(m), browserProxy: override.browserProxy });
 const files = new FileStore(path.join(dataDir, "files"), new SqliteFileIndex(db));
 const converter = new PdfConverter();
 if (!converter.available) console.log("Office previews off: LibreOffice not found (set SOFFICE_PATH).");
@@ -51,6 +51,7 @@ const sessions = new SessionService({
   audit: new SqliteAuditLog(db),
   hostTools: override.hostTools ?? webTools,
   connectors: { connections, gateway },
+  browser: stack.browser,
   model: process.env.MODEL_MAIN || undefined,
   titler: apiKey
     ? modelTitler({ apiKey, model: process.env.MODEL_FAST || "claude-haiku-5-5", baseUrl: process.env.RELAY_UPSTREAM || undefined })

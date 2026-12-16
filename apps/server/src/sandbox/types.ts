@@ -5,6 +5,8 @@ export interface StartOptions {
   relayUrl: string;
   /** Per-session relay token; stands in for the API key inside the sandbox. */
   relayToken: string;
+  /** The browser's egress proxy, as seen from inside the sandbox (Stage 13). The relay token is its password. */
+  browserProxy?: string;
   /** Extra environment for the runner (never secrets). */
   env?: Record<string, string>;
 }

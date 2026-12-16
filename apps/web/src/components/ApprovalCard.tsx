@@ -9,6 +9,8 @@ export function ApprovalCard(props: {
   target: string;
   detail: string;
   decision?: { allow: boolean; by: "user" | "timeout" | "stopped" };
+  /** For a browser step: the page as the agent sees it (JPEG, base64). */
+  image?: string;
   onDecide: (allow: boolean) => Promise<void>;
 }) {
   const [busy, setBusy] = useState<null | boolean>(null);
@@ -42,6 +44,9 @@ export function ApprovalCard(props: {
     <div className="needs-you" role="group" aria-label="The agent is asking for your approval" data-testid="approval-card">
       <p className="text-base font-semibold leading-snug">{props.action}</p>
       {props.target && <p className="mt-1 break-words font-medium text-ink-soft">{props.target}</p>}
+      {props.image && (
+        <img src={`data:image/jpeg;base64,${props.image}`} alt="The page the agent is about to act on" className="mt-3 block aspect-[16/10] w-full rounded border border-rule object-cover object-top" data-testid="approval-screenshot" />
+      )}
       {props.detail && (
         <div className="mt-2">
           <p className={`whitespace-pre-wrap break-words rounded bg-wash px-3 py-2 text-sm ${!showAll && long ? "line-clamp-3" : ""}`}>{props.detail}</p>

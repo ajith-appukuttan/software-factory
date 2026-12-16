@@ -36,6 +36,10 @@ export const AgentEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("usage"), inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().optional() }),
   z.object({ type: z.literal("question"), id: z.string(), questions: z.array(Question) }),
   z.object({ type: z.literal("question_answered"), id: z.string(), answers: z.record(z.string(), z.string()) }),
+  /** The agent handed the browser to the person (Stage 13): they act in the live view, then click Done. */
+  z.object({ type: z.literal("browser_handoff"), reason: z.string() }),
+  /** Control went back to the agent (the person clicked Done, or the run stopped). */
+  z.object({ type: z.literal("browser_handoff_ended"), by: z.enum(["user", "stopped"]) }),
   /** The agent asks the person to connect (or reconnect) one of their apps. */
   z.object({ type: z.literal("connector_suggestion"), connector: z.string(), name: z.string(), reason: z.string(), reconnect: z.boolean() }),
   /** The question can no longer be answered: the run stopped, ended or was interrupted first. */

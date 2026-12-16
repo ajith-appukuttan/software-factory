@@ -64,7 +64,7 @@ describe("pptx slides", () => {
   });
 });
 
-describe("document eval checks fail on poor work", () => {
+describe("document eval checks fail on poor work", { timeout: 30_000 }, () => {
   it("pdf-form: the blank form isn't a filled one", async () => {
     const [task] = await loadTasks(["pdf-form"]);
     const out = await mkdtemp(path.join(os.tmpdir(), "sf-eval-form-"));

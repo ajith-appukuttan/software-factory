@@ -5,3 +5,4 @@ export { isBlockedAddress, guardedLookup, publicOnly, BlockedAddressError, type 
 export { htmlToMarkdown, pdfToText } from "./extract";
 export { wrapUntrusted } from "./untrusted";
 export { TtlCache } from "./cache";
+export { BrowserProxy, type BrowserProxyOptions } from "./browserProxy";

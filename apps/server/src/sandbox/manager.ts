@@ -6,6 +6,8 @@ export interface SandboxManagerOptions {
   tokens: TokenStore;
   /** Relay URL as seen from inside sandboxes. */
   relayUrl: string;
+  /** The browser's egress proxy URL for sandboxes; without it the browser tool isn't offered. */
+  browserProxyUrl?: string;
   idleMs?: number;
   log?: (m: string) => void;
 }
@@ -33,7 +35,7 @@ export class SandboxManager {
 
     const p = (async () => {
       const token = this.o.tokens.issue(sessionId);
-      const sandbox = await this.o.driver.start(sessionId, { relayUrl: this.o.relayUrl, relayToken: token });
+      const sandbox = await this.o.driver.start(sessionId, { relayUrl: this.o.relayUrl, relayToken: token, ...(this.o.browserProxyUrl ? { browserProxy: this.o.browserProxyUrl } : {}) });
       await sandbox.conn.ready();
       this.running.set(sessionId, { sandbox, lastActive: Date.now() });
       return sandbox;

@@ -85,3 +85,7 @@ export const ConnectionInfo = z.object({
 export type ConnectionInfo = z.infer<typeof ConnectionInfo>;
 export const ListConnectionsRes = z.object({ items: z.array(ConnectionInfo) });
 export type ListConnectionsRes = z.infer<typeof ListConnectionsRes>;
+
+/** The sandbox browser's latest screen (Stage 13). Sent on the stream as { frame }, never stored. */
+export const BrowserFrame = z.object({ url: z.string(), title: z.string(), jpeg: z.string(), at: z.string() });
+export type BrowserFrame = z.infer<typeof BrowserFrame>;

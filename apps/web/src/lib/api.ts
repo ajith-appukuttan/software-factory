@@ -1,6 +1,6 @@
 import {
   HealthRes, ListConnectionsRes, ListEventsRes, ListFilesRes, ListSessionsRes, SessionDetail, SessionSummary, UploadRes,
-  type AnswerReq, type FileInfo, type SendMessageReq,
+  type AnswerReq, type FileInfo, type SendMessageReq, type TakeoverInput,
 } from "@sf/shared";
 import type { z } from "zod";
 
@@ -43,6 +43,8 @@ export const api = {
   approve: (id: string, approvalId: string, allow: boolean) => callVoid("POST", `/sessions/${id}/approvals/${approvalId}`, { allow }),
   answer: (id: string, questionId: string, body: AnswerReq) => callVoid("POST", `/sessions/${id}/answers/${questionId}`, body),
   listConnections: () => call(ListConnectionsRes, "GET", "/connections"),
+  browserInput: (id: string, input: TakeoverInput) => callVoid("POST", `/sessions/${id}/browser/input`, input),
+  browserDone: (id: string) => callVoid("POST", `/sessions/${id}/browser/done`),
   disconnect: (id: string) => callVoid("DELETE", `/connections/${id}`),
 };
 

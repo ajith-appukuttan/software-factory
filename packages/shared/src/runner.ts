@@ -25,7 +25,18 @@ export const RunConfig = z.object({
   connectors: z.array(z.object({ server: z.string(), name: z.string(), tools: z.array(ConnectorTool) })).optional(),
   /** Apps the agent may ask the person to connect (or reconnect), via suggest_connector. */
   suggestable: z.array(z.object({ id: z.string(), name: z.string(), description: z.string(), reconnect: z.boolean().optional() })).optional(),
+  /** Offer the browser tool (Stage 13). */
+  browser: z.boolean().optional(),
 });
+
+/** What the person does in the browser's live view while they're in control. */
+export const TakeoverInput = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("click"), x: z.number().min(0).max(1280), y: z.number().min(0).max(800) }),
+  z.object({ kind: z.literal("type"), text: z.string().max(2000) }),
+  z.object({ kind: z.literal("key"), key: z.enum(["Enter", "Tab", "Backspace", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Delete", "Home", "End", "PageUp", "PageDown", "Space"]) }),
+  z.object({ kind: z.literal("scroll"), dy: z.number().min(-2000).max(2000) }),
+]);
+export type TakeoverInput = z.infer<typeof TakeoverInput>;
 export type RunConfig = z.infer<typeof RunConfig>;
 
 export const HostMsg = z.discriminatedUnion("t", [
@@ -42,6 +53,10 @@ export const HostMsg = z.discriminatedUnion("t", [
   z.object({ t: z.literal("stop") }),
   /** The answer to a host_tool request. content is the text the agent sees. */
   z.object({ t: z.literal("host_tool_result"), reqId: z.string(), ok: z.boolean(), content: z.string() }),
+  /** The person's input to the browser while they're in control. */
+  z.object({ t: z.literal("browser_input"), input: TakeoverInput }),
+  /** The person clicked Done: hand the browser back to the agent. */
+  z.object({ t: z.literal("browser_handoff_done") }),
 ]);
 export type HostMsg = z.infer<typeof HostMsg>;
 
@@ -54,6 +69,10 @@ export const RunnerMsg = z.discriminatedUnion("t", [
   z.object({ t: z.literal("file_ready"), path: z.string(), note: z.string().optional() }),
   /** The agent called a tool the host runs (web_search, web_fetch): the sandbox has no internet. */
   z.object({ t: z.literal("host_tool"), reqId: z.string(), name: z.string(), input: z.record(z.string(), z.unknown()) }),
+  /** The browser's current screen, for the live view. Not stored. */
+  z.object({ t: z.literal("browser_frame"), url: z.string(), title: z.string(), jpeg: z.string() }),
+  /** The agent hands the browser to the person (waits for browser_handoff_done). */
+  z.object({ t: z.literal("browser_handoff"), reason: z.string() }),
   /** The current run finished. The runner stays up for follow-up messages until stdin closes. */
   z.object({ t: z.literal("exit"), reason: z.enum(["done", "stopped", "error"]), error: z.string().optional() }),
 ]);

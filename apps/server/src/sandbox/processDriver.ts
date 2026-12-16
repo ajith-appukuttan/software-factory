@@ -45,6 +45,10 @@ export class ProcessDriver implements SandboxDriver {
         SF_WORKSPACE: ws,
         CLAUDE_CONFIG_DIR: path.join(ws, AGENT_STATE_DIR),
         SF_SKILLS: process.env.SF_SKILLS || SKILLS_DIR,
+        ...(opts.browserProxy ? { SF_BROWSER_PROXY: opts.browserProxy, SF_BROWSER_PROXY_TOKEN: opts.relayToken } : {}),
+        // Which Chromium the runner launches on this machine (e.g. "chrome" for an installed Chrome).
+        ...(process.env.SF_BROWSER_CHANNEL ? { SF_BROWSER_CHANNEL: process.env.SF_BROWSER_CHANNEL } : {}),
+        ...(process.env.SF_BROWSER_EXECUTABLE ? { SF_BROWSER_EXECUTABLE: process.env.SF_BROWSER_EXECUTABLE } : {}),
         ANTHROPIC_BASE_URL: opts.relayUrl,
         ANTHROPIC_API_KEY: opts.relayToken,
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",

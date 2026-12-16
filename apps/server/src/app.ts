@@ -8,6 +8,7 @@ import { PdfConverter } from "./files/convert";
 import type { FileStore } from "./files/store";
 import { fileRoutes } from "./routes/files";
 import { connectionRoutes } from "./routes/connections";
+import { browserRoutes } from "./routes/browser";
 import type { Connections } from "./connectors/connections";
 import { sessionRoutes } from "./routes/sessions";
 import { streamRoutes } from "./routes/stream";
@@ -52,6 +53,7 @@ export async function buildApp(opts: FastifyServerOptions = {}, services?: AppSe
     await app.register(async (scope) => {
       sessionRoutes(scope, services);
       streamRoutes(scope, services);
+      browserRoutes(scope, services);
       if (services.connections) connectionRoutes(scope, services.connections);
       if (services.files) fileRoutes(scope, { sessions: services.sessions, files: services.files, converter: services.converter ?? new PdfConverter() });
     });

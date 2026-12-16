@@ -101,8 +101,23 @@ export const defaultRules: Rule[] = [
   { tool: /^(WebSearch|WebFetch|mcp__sf__web_search|mcp__sf__web_fetch)$/, tier: "auto" },
 
   // Browser (Stage 13).
-  { tool: /^mcp__sf__browser$/, when: (i) => ["enter_password", "enter_card", "solve_captcha"].includes(str(i.action)), tier: "never", reason: "Passwords, card numbers and CAPTCHAs are for the person to enter." },
-  { tool: /^mcp__sf__browser$/, when: (i) => ["submit", "purchase", "send"].includes(str(i.action)), tier: "ask" },
+  // The tool classifies each step on the live page and checks again with action set to the kind of step.
+  {
+    tool: /^mcp__sf__browser$/,
+    when: (i) => ["enter_password", "enter_card", "solve_captcha"].includes(str(i.action)),
+    tier: "never",
+    reason: "Passwords, card numbers and CAPTCHAs are for the person to enter. Call the browser tool with action \"handoff\" and say what they need to do.",
+  },
+  {
+    tool: /^mcp__sf__browser$/,
+    when: (i) => ["submit", "purchase", "send", "delete"].includes(str(i.action)),
+    tier: "ask",
+    describe: (i) => ({
+      action: { submit: "Submit a form", purchase: "Buy or pay", send: "Send or post", delete: "Delete" }[str(i.action)] + (str(i.host) ? ` on ${str(i.host)}` : ""),
+      target: str(i.element),
+      detail: str(i.url),
+    }),
+  },
   { tool: /^mcp__sf__browser$/, tier: "auto" },
 
   // Scheduling something to run later always needs a yes.

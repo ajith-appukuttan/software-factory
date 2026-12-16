@@ -23,6 +23,14 @@ export function toolLabel(name: string, input: unknown): { verb: string; target?
       const name = String(i.skill ?? "").replace(/^[^:]+:/, "");
       return { verb: "Loaded guidance for", target: SKILL_NAMES[name] ?? name };
     }
+    case "mcp__sf__browser": {
+      const verbs: Record<string, string> = {
+        navigate: "Opened", read_page: "Read the page", click: "Clicked", type: "Typed into the page", select: "Chose an option",
+        scroll: "Scrolled", screenshot: "Took a screenshot", back: "Went back", tabs: "Switched tabs", handoff: "Handed the browser to you",
+      };
+      const verb = verbs[String(i.action)] ?? "Used the browser";
+      return { verb, target: i.action === "navigate" && typeof i.url === "string" ? i.url.replace(/^https?:\/\/(www\.)?/, "") : undefined };
+    }
     case "mcp__sf__send_file":
       return { verb: "Sent", target: file(i.path) };
     case "AskUserQuestion":

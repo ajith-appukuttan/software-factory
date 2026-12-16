@@ -1,6 +1,7 @@
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { BrowserProxy, type BrowserProxyOptions } from "@sf/webtools/browser-proxy";
 import { createRelay, RelayTokens, SignedRelayTokens, type Usage } from "../relay";
 import { DockerDriver } from "./dockerDriver";
 import { SandboxManager } from "./manager";
@@ -10,6 +11,10 @@ import type { SandboxDriver } from "./types";
 export interface SandboxStack {
   manager: SandboxManager;
   driver: SandboxDriver;
+  /** Sandboxes get a browser (Stage 13): its egress proxy is running. */
+  browser: boolean;
+  /** The in-process browser proxy (process driver only), for its per-session visit log. */
+  browserProxy?: BrowserProxy;
   close(): Promise<void>;
 }
 
@@ -21,10 +26,18 @@ export interface SandboxStack {
  * SANDBOX_DRIVER=docker: one hardened container per session; the relay is its own service
  *   (docker-compose.yml). Needs RELAY_SECRET shared with the relay. This process never
  *   passes the real API key to sandboxes.
+ *
+ * The browser (Stage 13) reaches the web only through its own proxy: in-process with the process driver,
+ * the browser-proxy container with Docker (SANDBOX_BROWSER_PROXY). BROWSER=off turns the browser off.
  */
 export async function createSandboxStack(
   env: NodeJS.ProcessEnv = process.env,
-  opts: { log?: (m: string) => void; onUsage?: (sessionId: string, u: Usage) => void } = {},
+  opts: {
+    log?: (m: string) => void;
+    onUsage?: (sessionId: string, u: Usage) => void;
+    /** Overrides for the in-process browser proxy (tests and the dev:fake demo site only). */
+    browserProxy?: Pick<BrowserProxyOptions, "allow" | "resolve" | "ports">;
+  } = {},
 ): Promise<SandboxStack> {
   const log = opts.log ?? (() => {});
   const kind = env.SANDBOX_DRIVER ?? "process";
@@ -37,13 +50,18 @@ export async function createSandboxStack(
     await new Promise<void>((r) => relay.listen(Number(env.RELAY_PORT ?? 0), "127.0.0.1", () => r()));
     const relayUrl = `http://127.0.0.1:${(relay.address() as AddressInfo).port}`;
     const driver = new ProcessDriver(path.resolve(env.DATA_DIR ?? "./data", "sandboxes"), log);
-    const manager = new SandboxManager({ driver, tokens, relayUrl, log });
-    log(`sandbox: process driver (no isolation), relay at ${relayUrl}`);
+    const browserProxy = env.BROWSER === "off" ? undefined : new BrowserProxy({ authenticate: (u, p) => (u === "sandbox" ? tokens.lookup(p) : undefined), log, ...opts.browserProxy });
+    const browserProxyUrl = await browserProxy?.listen();
+    const manager = new SandboxManager({ driver, tokens, relayUrl, browserProxyUrl, log });
+    log(`sandbox: process driver (no isolation), relay at ${relayUrl}${browserProxyUrl ? `, browser proxy at ${browserProxyUrl}` : ""}`);
     return {
       manager,
       driver,
+      browser: !!browserProxy,
+      browserProxy,
       close: async () => {
         await manager.shutdown();
+        await browserProxy?.close();
         await new Promise((r) => relay.close(r));
       },
     };
@@ -64,10 +82,11 @@ export async function createSandboxStack(
       driver,
       tokens: new SignedRelayTokens(secret),
       relayUrl: env.SANDBOX_RELAY_URL ?? "http://relay:8790",
+      browserProxyUrl: env.BROWSER === "off" ? undefined : env.SANDBOX_BROWSER_PROXY ?? "http://browser-proxy:3129",
       log,
     });
     log(`sandbox: docker driver, image ${env.SANDBOX_IMAGE ?? "software-factory-sandbox:latest"}`);
-    return { manager, driver, close: () => manager.shutdown() };
+    return { manager, driver, browser: env.BROWSER !== "off", close: () => manager.shutdown() };
   }
 
   throw new Error(`unknown SANDBOX_DRIVER: ${kind}`);

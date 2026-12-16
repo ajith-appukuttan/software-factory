@@ -9,6 +9,8 @@
  * Ask about a price ("What does the Acme Team plan cost?") for a second job: a web search and a page
  * read from a local demo site, answered with sources. Ask about the offsite ("Where is the team offsite?")
  * for a third: it asks you to connect a fake notes app (a real OAuth sign-in), then searches and reads it.
+ * Ask to "Reorder printer paper from the supplier portal" for a fourth: the browser. You sign in yourself
+ * in the live view, then it asks before placing the order.
  *
  * Uses the process sandbox, so its commands really run (they're harmless: write and count a file).
  */
@@ -64,6 +66,29 @@ function webScript(body: Record<string, unknown>): FakeReply {
   }
 }
 
+/**
+ * A fourth job, "Reorder printer paper from the supplier portal": the browser. The portal needs a sign-in,
+ * so the agent hands the browser over; then it asks before placing the order.
+ */
+function portalScript(body: Record<string, unknown>): FakeReply {
+  const msgs = JSON.stringify(body.messages ?? []);
+  const results = msgs.match(/"tool_result"/g)?.length ?? 0;
+  const lastRef = (label: string) => [...msgs.matchAll(new RegExp(`\\[(e\\d+)\\] button \\\\"${label}\\\\"`, "g"))].at(-1)?.[1];
+  const b = (input: Record<string, unknown>): FakeReply => ({ toolUse: { name: "mcp__sf__browser", input } });
+  switch (results) {
+    case 0: return b({ action: "navigate", url: portalUrl("/") });
+    case 1: return b({ action: "read_page" });
+    case 2: return b({ action: "handoff", reason: "Sign in to the Papercorp supplier portal (I can't enter passwords)." });
+    case 3: return b({ action: "navigate", url: portalUrl("/reorder") });
+    case 4: return b({ action: "read_page" });
+    case 5: return lastRef("Place order") ? b({ action: "click", ref: lastRef("Place order") }) : { text: "I couldn't find the order button." };
+    default:
+      return msgs.includes("Order confirmed")
+        ? { text: "Done: I reordered **10 boxes of A4 printer paper** from Papercorp (order PC-1042, $89.90)." }
+        : { text: "I didn't place the order, since you declined. Tell me if you want a different quantity." };
+  }
+}
+
 /** A third job, about the offsite: needs the person's notes app, so it asks them to connect it first. */
 function notesScript(body: Record<string, unknown>): FakeReply {
   const tools = ((body.tools as { name: string }[] | undefined) ?? []).map((t) => t.name);
@@ -89,6 +114,7 @@ function script(body: Record<string, unknown>): FakeReply {
   const msgs = JSON.stringify(body.messages ?? []);
   if (/\b(cost|costs|price|pricing)\b/i.test(firstUserText(body))) return webScript(body);
   if (/\boffsite\b/i.test(firstUserText(body))) return notesScript(body);
+  if (/\breorder\b/i.test(firstUserText(body))) return portalScript(body);
   const ws = workspaceOf(body);
   const audience = /"Who is this update for\?\\?"=\\?"([^"\\]+)/.exec(msgs)?.[1] ?? "Leadership";
   const steps: (() => FakeReply)[] = [
@@ -155,6 +181,47 @@ const demo = createServer((req, res) => {
     <p>Prices exclude tax. Discounts are available for non-profits and schools; contact sales for details.</p></main></body></html>`);
 });
 await new Promise<void>((r) => demo.listen(0, "127.0.0.1", r));
+
+// A supplier portal for the browser job: sign in (the person does that), then reorder (asks first).
+const portal = createServer((req, res) => {
+  const u = new URL(req.url ?? "/", "http://x");
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    const signedIn = /\bpc_session=ok\b/.test(req.headers.cookie ?? "");
+    const page = (title: string, html: string) =>
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>${title}</title><body style="font-family:system-ui;margin:0">
+        <header style="background:#123c69;color:#fff;padding:14px 32px;font-weight:600">Papercorp Supplier Portal</header><main style="padding:28px 32px;max-width:640px">${html}</main>`);
+    if (u.pathname === "/login" && req.method === "POST") {
+      return res.writeHead(302, { location: "/", "set-cookie": "pc_session=ok; Path=/; HttpOnly" }).end();
+    }
+    if (u.pathname === "/order" && req.method === "POST") {
+      return page("Order confirmed", "<h1>Order confirmed</h1><p>Order PC-1042: 10 boxes of A4 paper, $89.90. Delivery Thursday.</p>");
+    }
+    if (!signedIn) {
+      return page("Sign in", `<h1>Sign in</h1><form method="post" action="/login" style="display:grid;gap:10px;max-width:320px">
+        <label>Email <input name="email" autofocus style="width:100%;padding:6px"></label>
+        <label>Password <input name="password" type="password" style="width:100%;padding:6px"></label>
+        <button style="padding:8px;background:#123c69;color:#fff;border:0">Sign in</button></form>`);
+    }
+    if (u.pathname === "/reorder") {
+      return page("Reorder", `<h1>Reorder</h1><p>A4 printer paper, 80gsm: 10 boxes, $89.90</p>
+        <form method="post" action="/order"><button style="padding:8px 14px;background:#123c69;color:#fff;border:0">Place order</button></form>`);
+    }
+    return page("Dashboard", `<h1>Welcome back</h1><p><a href="/reorder">Reorder</a></p>`);
+  });
+});
+await new Promise<void>((r) => portal.listen(0, "127.0.0.1", r));
+const portalPort = (portal.address() as AddressInfo).port;
+function portalUrl(p: string) {
+  return `http://portal.papercorp.test:${portalPort}${p}`;
+}
+// The demo browser may reach only the portal (through the real browser proxy, with a made-up name).
+override.browserProxy = {
+  ports: "any",
+  resolve: ((_h: string, _o: unknown, cb: (e: Error | null, a: LookupAddress[]) => void) => cb(null, [{ address: "127.0.0.1", family: 4 }])) as unknown as typeof dnsLookup,
+  allow: (ip, host) => ip === "127.0.0.1" && host === "portal.papercorp.test",
+};
 const demoPort = (demo.address() as AddressInfo).port;
 function demoUrl(p: string) {
   return `http://acme.demo.test:${demoPort}${p}`;

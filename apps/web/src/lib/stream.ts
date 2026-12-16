@@ -1,4 +1,4 @@
-import { Envelope } from "@sf/shared";
+import { BrowserFrame, Envelope } from "@sf/shared";
 import { streamUrl } from "./api";
 
 export type ConnState = "connecting" | "open" | "reconnecting";
@@ -11,6 +11,8 @@ export function connectStream(opts: {
   sessionId: string;
   lastSeq: () => number;
   onEvent: (env: Envelope) => void;
+  /** The sandbox browser's latest screen (not an event: never replayed). */
+  onFrame?: (f: BrowserFrame) => void;
   onState: (s: ConnState) => void;
   WebSocketImpl?: typeof WebSocket;
 }): () => void {
@@ -31,7 +33,13 @@ export function connectStream(opts: {
       opts.onState("open");
     };
     socket.onmessage = (m) => {
-      const parsed = Envelope.safeParse(JSON.parse(String(m.data)));
+      const data = JSON.parse(String(m.data)) as { frame?: unknown };
+      if (data && typeof data === "object" && "frame" in data) {
+        const f = BrowserFrame.safeParse(data.frame);
+        if (f.success) opts.onFrame?.(f.data);
+        return;
+      }
+      const parsed = Envelope.safeParse(data);
       if (parsed.success) opts.onEvent(parsed.data);
       else console.warn("Ignoring malformed event", parsed.error);
     };

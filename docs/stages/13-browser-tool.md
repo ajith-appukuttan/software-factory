@@ -102,7 +102,7 @@ The profile persists in `/workspace/.browser-profile`, so sign-ins last for the 
 
 ## Files
 
-- `sandbox/runner/src/tools/browser/{index,refs,classify,frames,handoff}.ts`
+- `sandbox/runner/src/tools/browser/{index,refs,classify,frames,handoff}.ts` (as built: `index`, `refs`, `classify`, `tool`)
 - `sandbox/Dockerfile` (Xvfb, x11vnc, websockify)
 - `sandbox/browser-proxy/*`
 - `apps/server/src/routes/vnc.ts`
@@ -123,15 +123,62 @@ Eval: "Find three flights from BOS to SFO next Friday under $400 and list them" 
 
 ## Done when
 
-- [ ] Browsing tasks work end to end with a live view.
-- [ ] Every submit/purchase/send asks; passwords, card numbers and CAPTCHAs always go to the user.
-- [ ] Take-over works and the run continues afterwards.
+- [x] Browsing tasks work end to end with a live view.
+- [x] Every submit/purchase/send asks; passwords, card numbers and CAPTCHAs always go to the user.
+- [x] Take-over works and the run continues afterwards.
 
 ## Risks
 
 - **Bot detection** on some sites: use a normal user agent and realistic viewport; when blocked, hand off to the user rather than trying to get around it.
 - **Fragile refs** on dynamic pages: re-read the page after navigation or big DOM changes; the tool returns "stale ref, call read_page".
 - **Cost of screenshots in context:** send screenshots to the model only on `screenshot` actions, not after every step.
+
+## As built
+
+- **Take-over is an interactive live view, not noVNC.** The plan's Xvfb + x11vnc + websockify adds a
+  display server, a VNC port and a WebSocket proxy to every sandbox. Instead the browser stays headless: during a
+  hand-off the person clicks, types, presses keys and scrolls on the live picture in the chat, and the server relays
+  each input (`POST /sessions/:id/browser/input`, checked: coordinates within 1280×800, text up to 2,000
+  characters, a fixed list of keys, 8 KB bodies) to the runner, which replays it with Playwright. Frames refresh
+  after every input. Input is accepted only while a hand-off is open, only from the task's owner, and is never
+  stored: the browser test checks that the password typed during take-over appears nowhere in the task's history.
+  Trade-off: no drag-and-drop or file pickers during take-over, and the picture lags a little behind the page.
+  Only the agent starts a hand-off (there's no "Take over" button yet); the person gives it back with **Done,
+  give it back**, and stopping the run also ends it.
+- **One tool** `browser` with actions navigate, read_page (refs, or `mode: "text"`), click, type, select, scroll,
+  back, tabs, screenshot, handoff. Page text comes back wrapped as untrusted; the hidden-text test checks that
+  text the person can't see gets no ref. Click results include the new URL and title.
+- **Permissions** run through the same `canUseTool` and policy as every other tool (tool `mcp__sf__browser`,
+  with the step's kind, host, URL and element): passwords, card fields and CAPTCHA pages are `never`, with a
+  message telling the agent to hand off; submit, buy, send and delete ask, and the approval card shows the
+  latest picture of the page when its URL matches.
+- **Network:** Chromium's only route out is a browser proxy (`BrowserProxy` in `@sf/webtools`), with HTTP Basic
+  auth using the sandbox's relay token. It resolves names itself and refuses private, loopback, link-local and
+  metadata addresses, local names (`localhost`, `.local`, `.internal`) and ports other than 80/443/8080/8443, and
+  logs hosts visited per task. With the process sandbox it runs in the API server; in Docker it's its own
+  container (`sandbox/browser-proxy`, on the sandbox and outside networks). `file://` and other schemes are
+  refused by the tool. Refused pages are marked with an `x-browser-proxy: refused` header so the agent is told
+  rather than reading an error page.
+- **Limits** as planned: 5 tabs (extra pop-ups closed), 30 s navigation, 200 actions per run. Downloads go to
+  `/workspace/downloads`; the 50 MB approval isn't built.
+- **Chromium:** the Docker image installs Playwright's headless shell with its libraries. The process sandbox
+  uses Playwright's Chromium if installed, otherwise your Chrome (`SF_BROWSER_CHANNEL` / `SF_BROWSER_EXECUTABLE`
+  pick one). `BROWSER=off` turns the tool off.
+- **Found while testing:** tsx (which runs the runner) wraps functions in an `__name` helper that doesn't exist
+  inside web pages, so the page snapshot is sent as source text with a no-op `__name`. Unit tests didn't catch
+  it (Vitest transforms differently); the browser test through the real runner did.
+- **Tests:** real Chromium through the real proxy to local sites: refs and hidden text, password/card/CAPTCHA
+  refused, buy and delete ask, an approved order really placed, SSRF blocks (10.0.0.1, 169.254.169.254, localhost,
+  a name resolving to 10.0.0.7, `file://`), proxy auth, take-over with sign-in kept across a new browser on the same
+  profile, tab and action limits. Server: frames kept out of the history, input only during a hand-off and only
+  for the owner, stop ends the hand-off, route validation. A browser test of the whole flow in the app (live view,
+  hand-off sign-in, approval with picture, order placed) on desktop and mobile; `pnpm --filter @sf/server dev:fake`,
+  then "Reorder printer paper from the supplier portal", to try it.
+- **Residual risk:** anything running in the sandbox can read the relay token and use the browser proxy, so
+  sandbox code has open web access (public addresses only) through it, not only Chromium. Acceptable for now since
+  the agent can already browse; a separate token for Chromium wouldn't help while both run as the same user.
+- **Not verified here:** the Docker image build with Chromium (this environment can't reach Playwright's
+  download host; CI builds it), and the flights eval (needs a live model and the open web).
 
 ## Next
 

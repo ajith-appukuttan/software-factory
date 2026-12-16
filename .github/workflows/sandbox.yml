@@ -30,6 +30,7 @@ jobs:
           docker build -f sandbox/Dockerfile -t software-factory-sandbox:latest .
           docker build -f sandbox/relay/Dockerfile -t software-factory-relay:latest .
           docker build -t software-factory-egress:latest sandbox/egress-proxy
+          docker build -f sandbox/browser-proxy/Dockerfile -t software-factory-browser-proxy:latest .
           docker images | grep software-factory
 
       - name: Container and network tests

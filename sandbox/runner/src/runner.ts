@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Writable } from "node:stream";
 import { connectorServer, connectorsPrompt, runAgent, suggestConnectorDef, TaskTracker, webToolDefs, type CanUseTool, type HostToolCall, type RunAgentOptions, type SkillSet } from "@sf/agent";
+import { BrowserController } from "./tools/browser";
+import { browserLaunchOptions, browserToolDef } from "./tools/browser/tool";
 import { HostMsg, encodeLine, readLines, type AgentEvent, type RunConfig, type RunnerMsg } from "@sf/shared";
 import { runnerTools } from "./tools/sendFile";
 
@@ -56,6 +58,28 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
     for (const resolve of hostCalls.values()) resolve({ ok: false, content });
     hostCalls.clear();
   };
+  // The browser (Stage 13): started on first use, kept across runs so tabs and sign-ins stay.
+  let browser: BrowserController | undefined;
+  let endHandoff: (() => void) | undefined;
+  const getBrowser = () =>
+    (browser ??= new BrowserController({
+      workspace: cwd,
+      ...browserLaunchOptions(process.env),
+      checkStep: async (kind, details) => {
+        const r = await canUseTool("mcp__sf__browser", { action: kind, ...details }, { signal: new AbortController().signal } as never);
+        return r?.behavior === "allow" ? { allow: true } : { allow: false, message: r && "message" in r ? r.message : undefined };
+      },
+      onFrame: (f) => send({ t: "browser_frame", ...f }),
+      onHandoff: (reason) =>
+        new Promise<void>((resolve) => {
+          endHandoff = () => {
+            endHandoff = undefined;
+            resolve();
+          };
+          send({ t: "browser_handoff", reason });
+        }),
+    }));
+
   /** The SDK MCP servers for a run: the runner's own tools (sf) and one per connected app. */
   const serversFor = (c: RunConfig): NonNullable<RunAgentOptions["mcpServers"]> => {
     const suggestable = c.suggestable ?? [];
@@ -65,6 +89,7 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
       extra: [
         ...webToolDefs(c.hostTools ?? [], callHost),
         ...(suggestable.length ? [suggestConnectorDef(suggestable, (input) => callHost("suggest_connector", input))] : []),
+        ...(c.browser ? [browserToolDef(getBrowser)] : []),
       ],
     });
     const apps = Object.fromEntries(
@@ -89,6 +114,7 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
   };
 
   function startRun(prompt: string) {
+    browser?.newRun();
     const abort = new AbortController();
     const done = (async () => {
       let errorMsg: string | undefined;
@@ -182,7 +208,14 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
           resolve({ ok: msg.ok, content: msg.content });
           break;
         }
+        case "browser_input":
+          if (browser) void browser.input(msg.input).catch((err) => log(`browser input failed: ${err instanceof Error ? err.message : err}`));
+          break;
+        case "browser_handoff_done":
+          endHandoff?.();
+          break;
         case "stop":
+          endHandoff?.();
           queue.length = 0;
           denyAllPending("The run was stopped.");
           answerAllHostCalls("The run was stopped.");
@@ -194,10 +227,12 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
     // Input closed: the host went away. Stop whatever is running and finish cleanly.
     queue.length = 0;
     denyAllPending("The host disconnected.");
+    endHandoff?.();
     const running = state.current;
     if (running) {
       running.abort.abort();
       await running.done;
     }
+    await browser?.close();
   }
 }

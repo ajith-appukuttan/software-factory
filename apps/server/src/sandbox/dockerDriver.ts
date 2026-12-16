@@ -51,6 +51,7 @@ export class DockerDriver implements SandboxDriver {
       SF_WORKSPACE: WORKSPACE,
       HOME: "/home/agent",
       CLAUDE_CONFIG_DIR: `${WORKSPACE}/${AGENT_STATE_DIR}`,
+      ...(opts.browserProxy ? { SF_BROWSER_PROXY: opts.browserProxy, SF_BROWSER_PROXY_TOKEN: opts.relayToken } : {}),
       ANTHROPIC_BASE_URL: opts.relayUrl,
       ANTHROPIC_API_KEY: opts.relayToken,
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",

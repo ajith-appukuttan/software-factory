@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ConnectorCard } from "./ConnectorCard";
+import { HandoffCard } from "./HandoffCard";
+import type { BrowserFrame } from "@sf/shared";
 import type { SessionStatus } from "@sf/shared";
 import type { FileRef, Item } from "../state/view";
 import { FileCard } from "./FileCard";
@@ -22,6 +24,8 @@ export function MessageList(props: {
   onDecide: (approvalId: string, allow: boolean) => Promise<void>;
   /** After the person connected an app the agent asked for: tell the agent to carry on. */
   onContinue?: (appName: string) => Promise<void>;
+  /** The browser's latest screen: shown on take-over and on browser approvals. */
+  frame?: BrowserFrame;
 }) {
   const { items, status } = props;
   const scroller = useRef<HTMLDivElement>(null);
@@ -59,7 +63,7 @@ export function MessageList(props: {
         <ol className="mx-auto flex max-w-[46rem] flex-col gap-5 px-5 py-8 md:px-8">
           {items.map((item, idx) => (
             <li key={item.key}>
-              <ItemView item={item} live={live && idx === lastTools} latest={idx === lastConnector && !answeredConnector && status !== "running"} onContinue={props.onContinue} onAnswer={props.onAnswer} onDecide={props.onDecide} sessionId={props.sessionId} files={props.files} onOpenFile={props.onOpenFile} />
+              <ItemView item={item} live={live && idx === lastTools} latest={idx === lastConnector && !answeredConnector && status !== "running"} onContinue={props.onContinue} frame={props.frame} onAnswer={props.onAnswer} onDecide={props.onDecide} sessionId={props.sessionId} files={props.files} onOpenFile={props.onOpenFile} />
             </li>
           ))}
         </ol>
@@ -85,6 +89,7 @@ function ItemView(props: {
   live: boolean;
   latest?: boolean;
   onContinue?: (appName: string) => Promise<void>;
+  frame?: BrowserFrame;
   sessionId: string;
   files: FileRef[];
   onOpenFile: (fileId: string) => void;
@@ -125,7 +130,15 @@ function ItemView(props: {
     case "question":
       return <QuestionCard questions={item.questions} answers={item.answers} closed={item.closed} onAnswer={(a) => onAnswer(item.id, a)} />;
     case "approval":
-      return <ApprovalCard action={item.action} target={item.target} detail={item.detail} decision={item.decision} onDecide={(allow) => onDecide(item.id, allow)} />;
+      return (
+        <ApprovalCard
+          action={item.action} target={item.target} detail={item.detail} decision={item.decision} onDecide={(allow) => onDecide(item.id, allow)}
+          // A browser step: show the page it's about to act on.
+          image={!item.decision && props.frame && props.frame.url === item.detail ? props.frame.jpeg : undefined}
+        />
+      );
+    case "handoff":
+      return <HandoffCard sessionId={props.sessionId} reason={item.reason} ended={item.ended} frame={props.frame} />;
     case "file":
       return <FileCard sessionId={props.sessionId} id={item.id} name={item.name} mime={item.mime} size={item.size} note={item.note} onOpen={() => props.onOpenFile(item.id)} />;
     case "notice":

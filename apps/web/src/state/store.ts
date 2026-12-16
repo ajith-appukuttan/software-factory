@@ -1,13 +1,16 @@
 import { useEffect } from "react";
 import { create } from "zustand";
-import type { Envelope } from "@sf/shared";
+import type { BrowserFrame, Envelope } from "@sf/shared";
 import { connectStream, type ConnState } from "../lib/stream";
 import { applyEvent, emptyView, type SessionView } from "./view";
 
 interface SessionsState {
   views: Record<string, SessionView>;
   conn: Record<string, ConnState>;
+  /** The latest browser screen per session (memory only). */
+  frames: Record<string, BrowserFrame>;
   apply: (id: string, env: Envelope) => void;
+  setFrame: (id: string, f: BrowserFrame) => void;
   setConn: (id: string, s: ConnState) => void;
   forget: (id: string) => void;
 }
@@ -15,6 +18,8 @@ interface SessionsState {
 export const useSessions = create<SessionsState>((set) => ({
   views: {},
   conn: {},
+  frames: {},
+  setFrame: (id, f) => set((s) => ({ frames: { ...s.frames, [id]: f } })),
   apply: (id, env) =>
     set((s) => {
       const prev = s.views[id] ?? emptyView();
@@ -26,7 +31,9 @@ export const useSessions = create<SessionsState>((set) => ({
     set((s) => {
       const views = { ...s.views };
       delete views[id];
-      return { views };
+      const frames = { ...s.frames };
+      delete frames[id];
+      return { views, frames };
     }),
 }));
 
@@ -34,17 +41,19 @@ export const useSessions = create<SessionsState>((set) => ({
 export function useSessionStream(id: string | undefined) {
   useEffect(() => {
     if (!id) return;
-    const { apply, setConn } = useSessions.getState();
+    const { apply, setConn, setFrame } = useSessions.getState();
     return connectStream({
       sessionId: id,
       lastSeq: () => useSessions.getState().views[id]?.lastSeq ?? 0,
       onEvent: (env) => apply(id, env),
       onState: (s) => setConn(id, s),
+      onFrame: (f) => setFrame(id, f),
     });
   }, [id]);
   const view = useSessions((s) => (id ? s.views[id] : undefined)) ?? EMPTY;
   const conn = useSessions((s) => (id ? s.conn[id] : undefined)) ?? "connecting";
-  return { view, conn };
+  const frame = useSessions((s) => (id ? s.frames[id] : undefined));
+  return { view, conn, frame };
 }
 
 const EMPTY = emptyView();

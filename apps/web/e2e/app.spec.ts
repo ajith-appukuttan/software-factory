@@ -182,3 +182,44 @@ test("the agent asks for an app; connecting it lets the task continue", async ({
   await expect(row).toContainText("Not connected");
   await expect(row.getByRole("link", { name: "Connect" })).toBeVisible();
 });
+
+test("the browser: the person signs in during a hand-off, then approves the order", async ({ page, isMobile }) => {
+  await page.goto("/");
+  await page.getByLabel("Message").fill("Reorder printer paper from the supplier portal");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/s\/s_/);
+  const sessionId = new URL(page.url()).pathname.split("/").pop()!;
+
+  // The agent can't type passwords, so it hands the browser over.
+  const card = page.getByTestId("handoff-card");
+  await expect(card).toContainText("Sign in to the Papercorp supplier portal");
+  const screen = card.getByTestId("takeover-screen");
+  await expect(screen).toContainText("portal.papercorp.test");
+  if (!isMobile) await expect(page.getByRole("complementary", { name: "Plan and files" }).getByTestId("browser-pane")).toContainText("portal.papercorp.test");
+  await snap(page, "9-handoff");
+
+  // The email field has focus on the page; type into the live screen.
+  await screen.focus();
+  await page.keyboard.type("dana@acme.example");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("hunter2");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(800);
+  await card.getByRole("button", { name: "Done, give it back" }).click();
+  await expect(page.getByTestId("handoff-ended")).toContainText("You gave the browser back");
+
+  // Placing the order asks first, with a picture of the page.
+  const approval = page.getByTestId("approval-card");
+  await expect(approval).toContainText(/Buy or pay on portal\.papercorp\.test/);
+  await expect(approval).toContainText('button "Place order"');
+  await expect(approval.getByTestId("approval-screenshot")).toBeVisible();
+  await snap(page, "10-order-approval");
+  await approval.getByRole("button", { name: "Allow" }).click();
+  await expect(page.getByText("I reordered 10 boxes of A4 printer paper")).toBeVisible();
+
+  // What the person typed went to the page only: it's nowhere in the task's history.
+  const events = await (await page.request.get(`/api/sessions/${sessionId}/events`)).text();
+  expect(events).toContain("Place order");
+  expect(events).not.toContain("hunter2");
+  expect(events).not.toContain("dana@acme.example");
+});

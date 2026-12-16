@@ -1,14 +1,17 @@
+import type { BrowserFrame } from "@sf/shared";
+import { BrowserPane } from "./BrowserPane";
 import { fileUrl } from "../lib/api";
 import { formatBytes, typeLabel } from "../lib/files";
 import type { FileRef, SessionView } from "../state/view";
 
 /** The job ticket: the agent's plan and what it has produced. */
-export function TicketPanel({ view, sessionId, onOpenFile }: { view: SessionView; sessionId?: string; onOpenFile?: (id: string) => void }) {
+export function TicketPanel({ view, sessionId, onOpenFile, frame }: { view: SessionView; sessionId?: string; onOpenFile?: (id: string) => void; frame?: BrowserFrame }) {
   const outputs = view.files.filter((f) => f.kind === "output");
   const uploads = view.files.filter((f) => f.kind === "upload");
   const done = view.tasks.filter((t) => t.status === "completed").length;
   return (
     <div className="flex flex-col gap-8 p-5" data-testid="ticket">
+      {frame && <BrowserPane frame={frame} />}
       <section aria-labelledby="tasks-h">
         <div className="mb-3 flex items-baseline justify-between">
           <h2 id="tasks-h" className="text-sm font-semibold">Plan</h2>

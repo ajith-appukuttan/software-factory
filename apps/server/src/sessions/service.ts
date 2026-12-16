@@ -16,7 +16,8 @@ import type { SessionRecord, SessionStore } from "./store";
 import { provisionalTitle, type Titler } from "./title";
 import { ReauthNeededError, type Connections } from "../connectors/connections";
 import type { McpGateway } from "../connectors/gateway";
-import type { RunConfig } from "@sf/shared";
+import type { BrowserFrame, RunConfig, TakeoverInput } from "@sf/shared";
+import { EventEmitter } from "node:events";
 
 export type Decision = { allow: true; updatedInput?: Record<string, unknown> } | { allow: false; message: string };
 type DecidedBy = "user" | "timeout" | "stopped";
@@ -38,6 +39,8 @@ export interface SessionServiceOptions {
    * Without them the agent has no web tools.
    */
   hostTools?: HostTools;
+  /** Offer the browser tool (Stage 13): its egress proxy is running. */
+  browser?: boolean;
   /** The person's connected apps (Stage 12). Without them the agent has no app tools. */
   connectors?: { connections: Connections; gateway: McpGateway };
   /** Names a task from its first message. Without one, the message itself (shortened) is the title. */
@@ -67,6 +70,8 @@ interface Live {
   running: boolean;
   batcher: TextBatcher;
   pending: Map<string, Pending>;
+  /** Set while the agent has handed the browser to the person. */
+  handoff?: { reason: string };
   /** Whose session this is (app tools run with this person's connections). */
   userId?: string;
   /** App calls the policy or the person allowed and that haven't run yet (tool + exact input). */
@@ -94,6 +99,9 @@ export const newId = (prefix: string) => `${prefix}_${randomBytes(9).toString("b
 export class SessionService {
   private live = new Map<string, Live>();
   private locks = new Map<string, Promise<unknown>>();
+  /** The browser's latest screen per session: kept in memory only (screens aren't stored). */
+  private readonly frames = new Map<string, BrowserFrame>();
+  private readonly frameEvents = new EventEmitter().setMaxListeners(0);
   /** Set on shutdown: runners closing after this aren't failures, and recovery deals with them on the next start. */
   private closing = false;
   private readonly log: (m: string) => void;
@@ -143,6 +151,7 @@ export class SessionService {
   }
 
   async delete(userId: string, id: string) {
+    this.frames.delete(id);
     await this.require(userId, id);
     const live = this.live.get(id);
     if (live) this.cancelPending(null, live, "The session was deleted.");
@@ -270,7 +279,46 @@ export class SessionService {
     const live = this.live.get(id);
     if (!live?.running) return;
     this.cancelPending(id, live, "The run was stopped.");
+    await this.endHandoff(id, live, "stopped");
     live.sandbox.conn.send({ t: "stop" });
+  }
+
+  // ---- the browser (Stage 13) ------------------------------------------------
+
+  /** The browser's latest screen, if there's been one. */
+  async browserFrame(userId: string, id: string): Promise<BrowserFrame | undefined> {
+    await this.require(userId, id);
+    return this.frames.get(id);
+  }
+
+  /** Calls `cb` with each new screen. Returns the unsubscribe function. */
+  onBrowserFrame(id: string, cb: (f: BrowserFrame) => void): () => void {
+    this.frameEvents.on(id, cb);
+    return () => this.frameEvents.off(id, cb);
+  }
+
+  /** The person's click or keystroke in the live view; only while the agent has handed over control. */
+  async browserInput(userId: string, id: string, input: TakeoverInput) {
+    await this.require(userId, id);
+    const live = this.live.get(id);
+    if (!live?.handoff) throw new ConflictError("The browser isn't handed over to you right now.");
+    live.sandbox.conn.send({ t: "browser_input", input });
+  }
+
+  /** The person is done: give the browser back to the agent. */
+  async browserDone(userId: string, id: string) {
+    await this.require(userId, id);
+    const live = this.live.get(id);
+    if (!live?.handoff) throw new ConflictError("The browser isn't handed over to you right now.");
+    await this.endHandoff(id, live, "user");
+  }
+
+  private async endHandoff(id: string, live: Live, by: "user" | "stopped") {
+    if (!live.handoff) return;
+    live.handoff = undefined;
+    live.sandbox.conn.send({ t: "browser_handoff_done" });
+    await this.o.bus.publish(id, { type: "browser_handoff_ended", by });
+    if (by === "user" && live.running && live.pending.size === 0) await this.setStatus(id, "running");
   }
 
   /** Answers a question the agent asked with AskUserQuestion. */
@@ -309,8 +357,9 @@ export class SessionService {
   async recover(): Promise<string[]> {
     const stuck = await this.o.sessions.listByStatus(["running", "waiting"]);
     for (const s of stuck) {
-      const { questions, approvals } = await this.openRequests(s.id);
+      const { questions, approvals, handoff } = await this.openRequests(s.id);
       const reason = "The server restarted.";
+      if (handoff) await this.o.bus.publish(s.id, { type: "browser_handoff_ended", by: "stopped" });
       for (const q of questions) await this.o.bus.publish(s.id, { type: "question_closed", id: q, reason });
       for (const a of approvals) await this.o.bus.publish(s.id, { type: "approval_decided", id: a, allow: false, by: "stopped" });
       await this.setStatus(s.id, "interrupted");
@@ -323,6 +372,7 @@ export class SessionService {
   private async openRequests(id: string) {
     const questions = new Set<string>();
     const approvals = new Set<string>();
+    let handoff = false;
     for (let after = 0; ; ) {
       const page = await this.o.bus.replay(id, after, 5_000);
       if (page.length === 0) break;
@@ -331,10 +381,12 @@ export class SessionService {
         else if (e.type === "question_answered" || e.type === "question_closed") questions.delete(e.id);
         else if (e.type === "approval_request") approvals.add(e.id);
         else if (e.type === "approval_decided") approvals.delete(e.id);
+        else if (e.type === "browser_handoff") handoff = true;
+        else if (e.type === "browser_handoff_ended") handoff = false;
       }
       after = page.at(-1)!.seq;
     }
-    return { questions: [...questions], approvals: [...approvals] };
+    return { questions: [...questions], approvals: [...approvals], handoff };
   }
 
   /** Gives an untitled task a title: its first message at once, then a better one from the model. */
@@ -389,7 +441,7 @@ export class SessionService {
 
   /** What a new run may use: host tools, the person's connected apps (with their tools), apps it may suggest. */
   private async runConfig(userId: string, live: Live): Promise<RunConfig> {
-    const config: RunConfig = { model: this.o.model, ...(this.o.hostTools ? { hostTools: [...this.o.hostTools.available()] } : {}) };
+    const config: RunConfig = { model: this.o.model, ...(this.o.hostTools ? { hostTools: [...this.o.hostTools.available()] } : {}), ...(this.o.browser ? { browser: true } : {}) };
     live.readOnly = new Map();
     const c = this.o.connectors;
     if (!c) return config;
@@ -465,6 +517,17 @@ export class SessionService {
           case "sdk_session":
             await this.o.sessions.update(id, { sdkSessionId: m.sdkSessionId });
             break;
+          case "browser_frame": {
+            const f = { url: m.url, title: m.title, jpeg: m.jpeg, at: new Date().toISOString() };
+            this.frames.set(id, f);
+            this.frameEvents.emit(id, f);
+            break;
+          }
+          case "browser_handoff":
+            live.handoff = { reason: m.reason.slice(0, 300) };
+            await this.o.bus.publish(id, { type: "browser_handoff", reason: live.handoff.reason });
+            await this.setStatus(id, "waiting");
+            break;
           case "permission_request":
             void this.decide(id, live, m.reqId, m.tool, m.input);
             break;
@@ -478,6 +541,10 @@ export class SessionService {
             live.batcher.flush();
             live.running = false;
             this.cancelPending(id, live, "The run ended.");
+            if (live.handoff) {
+              live.handoff = undefined;
+              await this.o.bus.publish(id, { type: "browser_handoff_ended", by: "stopped" });
+            }
             await this.setStatus(id, m.reason === "done" ? "done" : m.reason === "stopped" ? "idle" : "error", m.error);
             break;
           case "ready":
@@ -491,6 +558,10 @@ export class SessionService {
     live.batcher.flush();
     if (this.closing) return;
     this.cancelPending(id, live, "The sandbox stopped.");
+    if (live.handoff) {
+      live.handoff = undefined;
+      await this.o.bus.publish(id, { type: "browser_handoff_ended", by: "stopped" });
+    }
     if (this.live.get(id) === live) this.live.delete(id);
     if (live.running) {
       live.running = false;

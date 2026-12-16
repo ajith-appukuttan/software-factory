@@ -10,6 +10,8 @@ const MAX_BUFFERED = 1_000_000;
 /**
  * GET /sessions/:id/stream?after=<seq> (WebSocket). Sends every event after `after`, then live
  * events, as JSON Envelopes. No event is lost or repeated between the replay and the live stream.
+ * Also sends the browser's screens as { frame } messages (latest on connect, then each new one);
+ * those aren't events: they're not stored, and a slow client simply skips frames.
  */
 export function streamRoutes(app: FastifyInstance, deps: { sessions: SessionService; bus: EventBus }) {
   const { sessions, bus } = deps;
@@ -40,8 +42,13 @@ export function streamRoutes(app: FastifyInstance, deps: { sessions: SessionServ
 
     // 1. Subscribe first and buffer, so events published during the replay aren't missed.
     const unsubscribe = bus.subscribe(id, (env) => (live ? deliver(env) : buffer.push(env)));
+    const sendFrame = (frame: unknown) => {
+      if (socket.readyState === socket.OPEN && socket.bufferedAmount < MAX_BUFFERED / 4) socket.send(JSON.stringify({ frame }));
+    };
+    const unsubscribeFrames = sessions.onBrowserFrame(id, sendFrame);
     socket.on("close", () => {
       unsubscribe();
+      unsubscribeFrames();
       clearInterval(ping);
     });
     const ping = setInterval(() => socket.readyState === socket.OPEN && socket.ping(), 25_000);
@@ -55,5 +62,7 @@ export function streamRoutes(app: FastifyInstance, deps: { sessions: SessionServ
     // 3. Flush whatever arrived meanwhile (skipping what the replay covered), then go live.
     for (const env of buffer.splice(0)) deliver(env);
     live = true;
+    const latest = await sessions.browserFrame(req.userId, id).catch(() => undefined);
+    if (latest) sendFrame(latest);
   });
 }

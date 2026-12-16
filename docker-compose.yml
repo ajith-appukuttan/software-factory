@@ -1,11 +1,11 @@
 # Sandbox infrastructure for SANDBOX_DRIVER=docker.
 #
 #   docker compose build
-#   docker compose up -d relay egress
+#   docker compose up -d relay egress browser-proxy
 #   SANDBOX_DRIVER=docker RELAY_SECRET=... pnpm dev
 #
-# Sandboxes join sf-sandbox-net, which has no route out: only the relay (for the model)
-# and the egress proxy (for package installs) are reachable.
+# Sandboxes join sf-sandbox-net, which has no route out: only the relay (for the model),
+# the egress proxy (for package installs) and the browser proxy (for the sandbox's browser) are reachable.
 
 services:
   relay:
@@ -25,6 +25,17 @@ services:
     image: software-factory-egress:latest
     networks:
       sandbox: { aliases: [egress] }
+      outside: {}
+    restart: unless-stopped
+
+  # The sandbox browser's way out: any public site, nothing private, per-session credentials, visits logged.
+  browser-proxy:
+    build: { context: ., dockerfile: sandbox/browser-proxy/Dockerfile }
+    image: software-factory-browser-proxy:latest
+    environment:
+      RELAY_SECRET: ${RELAY_SECRET:?set RELAY_SECRET (32+ random characters)}
+    networks:
+      sandbox: { aliases: [browser-proxy] }
       outside: {}
     restart: unless-stopped
 

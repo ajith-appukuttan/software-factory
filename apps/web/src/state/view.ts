@@ -15,6 +15,8 @@ export type Item =
   | { kind: "approval"; key: string; id: string; action: string; target: string; detail: string; decision?: { allow: boolean; by: "user" | "timeout" | "stopped" } }
   | { kind: "file"; key: string; id: string; name: string; mime: string; size: number; note?: string }
   | { kind: "notice"; key: string; tone: "error" | "info"; text: string }
+  /** The agent handed the browser to the person; ended once they're done or the run stopped. */
+  | { kind: "handoff"; key: string; reason: string; ended?: "user" | "stopped" }
   /** The agent asks the person to connect (or reconnect) one of their apps. */
   | { kind: "connector"; key: string; connector: string; name: string; reason: string; reconnect: boolean }
   /** Web pages the agent read during a turn, listed after its answer. */
@@ -130,6 +132,14 @@ export function applyEvent(v: SessionView, env: Envelope): SessionView {
     case "question_answered":
       next.items = items.map((i) => (i.kind === "question" && i.id === e.id ? { ...i, answers: e.answers } : i));
       break;
+    case "browser_handoff":
+      next.items = [...items, { kind: "handoff", key, reason: e.reason }];
+      break;
+    case "browser_handoff_ended": {
+      const at = items.findLastIndex((i) => i.kind === "handoff" && !i.ended);
+      if (at >= 0) next.items = items.map((i, n) => (n === at ? { ...(i as Extract<Item, { kind: "handoff" }>), ended: e.by } : i));
+      break;
+    }
     case "connector_suggestion":
       next.items = [...items, { kind: "connector", key, connector: e.connector, name: e.name, reason: e.reason, reconnect: e.reconnect }];
       break;

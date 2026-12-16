@@ -15,7 +15,7 @@ export function Session() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const detail = useQuery({ queryKey: ["session", id], queryFn: () => api.getSession(id!), enabled: !!id, retry: false });
-  const { view, conn } = useSessionStream(id);
+  const { view, conn, frame } = useSessionStream(id);
   const [tab, setTab] = useState<"log" | "ticket">("log");
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewFile = previewId ? view.files.find((f) => f.id === previewId) : undefined;
@@ -87,6 +87,7 @@ export function Session() {
               onAnswer={(qid, answers) => api.answer(id!, qid, { answers })}
               onDecide={(aid, allow) => api.approve(id!, aid, allow)}
               onContinue={(name) => api.send(id!, { text: `I've connected ${name}. Please continue.`, attachments: [] })}
+              frame={frame}
             />
           )}
           <div className="mx-auto w-full max-w-[46rem] px-5 pb-5 md:px-8">
@@ -104,12 +105,12 @@ export function Session() {
           </div>
         </div>
         <div className={`min-h-0 flex-1 overflow-y-auto md:hidden ${tab === "ticket" ? "block" : "hidden"}`}>
-          <TicketPanel view={view} sessionId={id} onOpenFile={setPreviewId} />
+          <TicketPanel view={view} sessionId={id} onOpenFile={setPreviewId} frame={frame} />
         </div>
       </div>
 
       <aside className="hidden w-72 shrink-0 overflow-y-auto border-l border-rule bg-paper md:block lg:w-80" aria-label="Plan and files">
-        <TicketPanel view={view} sessionId={id} onOpenFile={setPreviewId} />
+        <TicketPanel view={view} sessionId={id} onOpenFile={setPreviewId} frame={frame} />
       </aside>
 
       {previewFile && <FilePreview sessionId={id!} file={previewFile} onClose={() => setPreviewId(null)} />}
