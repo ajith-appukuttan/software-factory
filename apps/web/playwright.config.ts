@@ -24,7 +24,8 @@ export default defineConfig({
   webServer: [
     {
       command: "pnpm --filter @sf/server dev:fake",
-      env: { PORT: String(API_PORT), LOG_LEVEL: "warn", FAKE_DELAY_MS: "300" },
+      // APP_URL: where people land after connecting an app (the OAuth callback goes through the web app's /api).
+      env: { PORT: String(API_PORT), LOG_LEVEL: "warn", FAKE_DELAY_MS: "300", APP_URL: `http://127.0.0.1:${WEB_PORT}` },
       url: `http://127.0.0.1:${API_PORT}/health`,
       reuseExistingServer: false,
       timeout: 60_000,

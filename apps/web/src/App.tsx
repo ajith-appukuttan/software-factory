@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { Sidebar } from "./components/Sidebar";
 import { Home } from "./pages/Home";
 import { Session } from "./pages/Session";
+import { Connections } from "./pages/settings/Connections";
 
 export default function App() {
   return (
@@ -40,6 +41,7 @@ function Shell() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/s/:id" element={<Session />} />
+            <Route path="/settings/connections" element={<Connections />} />
           </Routes>
         </div>
       </main>

@@ -10,6 +10,10 @@ import { SessionService } from "./sessions/service";
 import { modelTitler } from "./sessions/title";
 import { BraveSearch, WebFetcher, WebTools } from "@sf/webtools";
 import { override } from "./hostToolsOverride";
+import { TokenCipher } from "./crypto/tokens";
+import { Connections } from "./connectors/connections";
+import { McpGateway } from "./connectors/gateway";
+import { connectorsFromEnv } from "./connectors/registry";
 
 const logLevel = process.env.LOG_LEVEL ?? "info";
 const dataDir = path.resolve(process.env.DATA_DIR ?? "./data");
@@ -27,6 +31,18 @@ const webTools = process.env.WEB_TOOLS === "off" ? undefined : new WebTools({
   search: process.env.BRAVE_API_KEY ? new BraveSearch(process.env.BRAVE_API_KEY) : undefined,
 });
 console.log(webTools ? `Web tools: ${webTools.available().join(", ")}${process.env.BRAVE_API_KEY ? "" : " (set BRAVE_API_KEY for web_search)"}` : "Web tools off.");
+// The person's apps (Stage 12): tokens encrypted at rest, used only here, never in a sandbox.
+const appUrl = process.env.APP_URL || "http://localhost:5173";
+const connections = new Connections({
+  db,
+  cipher: TokenCipher.fromEnv(process.env, dataDir, (m) => console.log(m)),
+  connectors: override.connectors ?? connectorsFromEnv(process.env),
+  redirectBase: process.env.PUBLIC_API_URL || `${appUrl}/api`,
+  appUrl,
+});
+const gateway = new McpGateway({ connections, log: (m) => console.log(m) });
+console.log(`Apps people can connect: ${connections.connectors.map((c) => c.name).join(", ") || "none"}`);
+
 const sessions = new SessionService({
   files,
   sessions: new SqliteSessionStore(db),
@@ -34,6 +50,7 @@ const sessions = new SessionService({
   sandboxes: stack.manager,
   audit: new SqliteAuditLog(db),
   hostTools: override.hostTools ?? webTools,
+  connectors: { connections, gateway },
   model: process.env.MODEL_MAIN || undefined,
   titler: apiKey
     ? modelTitler({ apiKey, model: process.env.MODEL_FAST || "claude-haiku-5-5", baseUrl: process.env.RELAY_UPSTREAM || undefined })
@@ -47,7 +64,10 @@ const interrupted = await sessions.recover();
 if (interrupted.length) console.log(`marked ${interrupted.length} session(s) interrupted by the restart`);
 stack.manager.startGc();
 
-const app = await buildApp({ logger: { level: logLevel } }, { sessions, bus, files, converter });
+const app = await buildApp({ logger: { level: logLevel } }, {
+  sessions, bus, files, converter,
+  connections: { connections, appUrl, onChange: (userId, id) => gateway.forget(userId, id) },
+});
 const port = Number(process.env.PORT ?? 8787);
 
 try {
@@ -67,6 +87,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     await sessions.shutdown();
     await stack.close();
     await fetcher.close();
+    await gateway.close();
     db.close();
     process.exit(0);
   });

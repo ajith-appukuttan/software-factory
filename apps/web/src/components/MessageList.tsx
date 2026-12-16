@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ConnectorCard } from "./ConnectorCard";
 import type { SessionStatus } from "@sf/shared";
 import type { FileRef, Item } from "../state/view";
 import { FileCard } from "./FileCard";
@@ -19,6 +20,8 @@ export function MessageList(props: {
   status: SessionStatus;
   onAnswer: (questionId: string, answers: Record<string, string>) => Promise<void>;
   onDecide: (approvalId: string, allow: boolean) => Promise<void>;
+  /** After the person connected an app the agent asked for: tell the agent to carry on. */
+  onContinue?: (appName: string) => Promise<void>;
 }) {
   const { items, status } = props;
   const scroller = useRef<HTMLDivElement>(null);
@@ -46,6 +49,9 @@ export function MessageList(props: {
   }, []);
 
   const lastTools = items.findLastIndex((i) => i.kind === "tools");
+  // Only the newest app request, and only until the person has said something since, offers "Continue".
+  const lastConnector = items.findLastIndex((i) => i.kind === "connector");
+  const answeredConnector = items.findLastIndex((i) => i.kind === "user") > lastConnector;
 
   return (
     <div className="relative min-h-0 flex-1">
@@ -53,7 +59,7 @@ export function MessageList(props: {
         <ol className="mx-auto flex max-w-[46rem] flex-col gap-5 px-5 py-8 md:px-8">
           {items.map((item, idx) => (
             <li key={item.key}>
-              <ItemView item={item} live={live && idx === lastTools} onAnswer={props.onAnswer} onDecide={props.onDecide} sessionId={props.sessionId} files={props.files} onOpenFile={props.onOpenFile} />
+              <ItemView item={item} live={live && idx === lastTools} latest={idx === lastConnector && !answeredConnector && status !== "running"} onContinue={props.onContinue} onAnswer={props.onAnswer} onDecide={props.onDecide} sessionId={props.sessionId} files={props.files} onOpenFile={props.onOpenFile} />
             </li>
           ))}
         </ol>
@@ -77,6 +83,8 @@ export function MessageList(props: {
 function ItemView(props: {
   item: Item;
   live: boolean;
+  latest?: boolean;
+  onContinue?: (appName: string) => Promise<void>;
   sessionId: string;
   files: FileRef[];
   onOpenFile: (fileId: string) => void;
@@ -124,6 +132,13 @@ function ItemView(props: {
       return <p className={`text-sm ${item.tone === "error" ? "text-fail" : "text-muted"}`} role={item.tone === "error" ? "alert" : undefined}>{item.text}</p>;
     case "sources":
       return <SourcesRow sources={item.sources} />;
+    case "connector":
+      return (
+        <ConnectorCard
+          sessionId={props.sessionId} connector={item.connector} name={item.name} reason={item.reason} reconnect={item.reconnect}
+          latest={!!props.latest && !!props.onContinue} onContinue={() => props.onContinue!(item.name)}
+        />
+      );
   }
 }
 

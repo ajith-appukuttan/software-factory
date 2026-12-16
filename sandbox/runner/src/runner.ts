@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Writable } from "node:stream";
-import { runAgent, TaskTracker, webToolDefs, type CanUseTool, type HostToolCall, type RunAgentOptions, type SkillSet } from "@sf/agent";
+import { connectorServer, connectorsPrompt, runAgent, suggestConnectorDef, TaskTracker, webToolDefs, type CanUseTool, type HostToolCall, type RunAgentOptions, type SkillSet } from "@sf/agent";
 import { HostMsg, encodeLine, readLines, type AgentEvent, type RunConfig, type RunnerMsg } from "@sf/shared";
 import { runnerTools } from "./tools/sendFile";
 
@@ -56,12 +56,22 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
     for (const resolve of hostCalls.values()) resolve({ ok: false, content });
     hostCalls.clear();
   };
-  const toolsFor = (hostTools: readonly string[]) =>
-    runnerTools({
+  /** The SDK MCP servers for a run: the runner's own tools (sf) and one per connected app. */
+  const serversFor = (c: RunConfig): NonNullable<RunAgentOptions["mcpServers"]> => {
+    const suggestable = c.suggestable ?? [];
+    const sf = runnerTools({
       workspace: cwd,
       onFileReady: (p, note) => send({ t: "file_ready", path: p, ...(note ? { note } : {}) }),
-      extra: webToolDefs(hostTools, callHost),
+      extra: [
+        ...webToolDefs(c.hostTools ?? [], callHost),
+        ...(suggestable.length ? [suggestConnectorDef(suggestable, (input) => callHost("suggest_connector", input))] : []),
+      ],
     });
+    const apps = Object.fromEntries(
+      (c.connectors ?? []).map((app) => [app.server, connectorServer(app, (server, tool, args) => callHost("mcp", { server, tool, args }))]),
+    );
+    return { sf, ...apps };
+  };
   let sdkSession: string | undefined;
   // In an object so TypeScript doesn't narrow it away: the run's own closure clears it.
   const state: { current: { abort: AbortController; done: Promise<void> } | null } = { current: null };
@@ -93,8 +103,9 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
           workspaceLabel: config.workspaceLabel ?? cwd,
           signal: abort.signal,
           tasks,
-          mcpServers: { sf: toolsFor(config.hostTools ?? []) },
+          mcpServers: serversFor(config),
           web: (config.hostTools ?? []).some((t) => t.startsWith("web_")),
+          connectorsPrompt: connectorsPrompt((config.connectors ?? []).map((c) => ({ id: c.server, name: c.name })), config.suggestable ?? []),
           skills: opts.skills,
           onSession: (id) => {
             if (id !== sdkSession) {
@@ -142,7 +153,10 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
           break;
         case "message":
           if (state.current) queue.push(msg.text);
-          else startRun(msg.text);
+          else {
+            if (msg.config) config = msg.config; // a new run gets the latest apps and tools
+            startRun(msg.text);
+          }
           break;
         case "permission_result": {
           const resolve = pending.get(msg.reqId);

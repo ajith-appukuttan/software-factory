@@ -15,6 +15,8 @@ export type Item =
   | { kind: "approval"; key: string; id: string; action: string; target: string; detail: string; decision?: { allow: boolean; by: "user" | "timeout" | "stopped" } }
   | { kind: "file"; key: string; id: string; name: string; mime: string; size: number; note?: string }
   | { kind: "notice"; key: string; tone: "error" | "info"; text: string }
+  /** The agent asks the person to connect (or reconnect) one of their apps. */
+  | { kind: "connector"; key: string; connector: string; name: string; reason: string; reconnect: boolean }
   /** Web pages the agent read during a turn, listed after its answer. */
   | { kind: "sources"; key: string; sources: Source[] };
 
@@ -115,7 +117,7 @@ export function applyEvent(v: SessionView, env: Envelope): SessionView {
     case "tool_call": {
       const call: ToolCall = { id: e.id, name: e.name, input: e.input };
       // Shown elsewhere: questions by their card, the checklist in the Plan panel.
-      if (e.name === "AskUserQuestion" || CHECKLIST_TOOLS.has(e.name)) break;
+      if (e.name === "AskUserQuestion" || CHECKLIST_TOOLS.has(e.name) || e.name === "mcp__sf__suggest_connector") break;
       next.items = last?.kind === "tools" ? [...items.slice(0, -1), { ...last, calls: [...last.calls, call] }] : [...items, { kind: "tools", key, calls: [call] }];
       break;
     }
@@ -127,6 +129,9 @@ export function applyEvent(v: SessionView, env: Envelope): SessionView {
       break;
     case "question_answered":
       next.items = items.map((i) => (i.kind === "question" && i.id === e.id ? { ...i, answers: e.answers } : i));
+      break;
+    case "connector_suggestion":
+      next.items = [...items, { kind: "connector", key, connector: e.connector, name: e.name, reason: e.reason, reconnect: e.reconnect }];
       break;
     case "question_closed":
       next.items = items.map((i) => (i.kind === "question" && i.id === e.id ? { ...i, closed: e.reason } : i));

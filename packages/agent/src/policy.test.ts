@@ -60,6 +60,19 @@ describe("hard floor", () => {
     expect(lp.evaluate({ tool: "mcp__gmail__search_threads", input: {}, workspace: ws }).tier).toBe("auto");
     expect(lp.evaluate({ tool: "Bash", input: {}, workspace: ws }).tier).toBe("auto");
   });
+  it("connected apps: tools marked read-only run; writes ask; a send stays a send whatever the app claims", () => {
+    const p = new Policy();
+    const t = (tool: string, readOnly?: boolean) => p.evaluate({ tool, input: {}, workspace: ws, readOnly }).tier;
+    expect(t("mcp__notion__notion-search", true)).toBe("auto");
+    expect(t("mcp__notion__notion-search")).toBe("auto"); // a verb after the app's own prefix
+    expect(t("mcp__gmail__gmail_list_labels")).toBe("auto");
+    expect(t("mcp__notion__notion-create-pages", false)).toBe("ask");
+    expect(t("mcp__notion__notion-create-pages", true)).toBe("ask"); // hyphenated side effect, hint ignored
+    expect(t("mcp__notes__send_note-by-email", true)).toBe("ask");
+    expect(t("mcp__gmail__gmail_send_message", true)).toBe("ask");
+    expect(t("mcp__notes__mystery_tool")).toBe("ask"); // unknown and not marked read-only
+    expect(t("mcp__sf__suggest_connector")).toBe("auto");
+  });
   it("never loosens never or ask", () => {
     expect(hardFloor("mcp__x__send", "never")).toBe("never");
     expect(hardFloor("Bash", "ask")).toBe("ask");

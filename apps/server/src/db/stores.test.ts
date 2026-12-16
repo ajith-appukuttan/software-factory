@@ -18,10 +18,10 @@ describe("SQLite stores", () => {
     const file = path.join(tmpDir(), "app.db");
     const db = openDb(file);
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(tables).toEqual(expect.arrayContaining(["audit_log", "events", "files", "schema_migrations", "sessions"]));
+    expect(tables).toEqual(expect.arrayContaining(["audit_log", "connections", "events", "files", "oauth_clients", "oauth_states", "schema_migrations", "sessions"]));
     db.close();
     const again = openDb(file);
-    expect((again.prepare("SELECT COUNT(*) AS n FROM schema_migrations").get() as { n: number }).n).toBe(1);
+    expect((again.prepare("SELECT name FROM schema_migrations ORDER BY name").all() as { name: string }[]).map((r) => r.name)).toEqual(["001_init.sql", "002_connections.sql"]);
     expect((again.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toBe("wal");
   });
 

@@ -6,6 +6,14 @@ import { AgentEvent } from "./events";
  * Newline-delimited JSON over the runner's stdin/stdout. See docs/ARCHITECTURE.md §3.2.
  */
 
+/** A tool of one of the person's connected apps, as the agent sees it (schema from the app's MCP server). */
+export const ConnectorTool = z.object({
+  name: z.string(),
+  description: z.string().optional(),
+  inputSchema: z.record(z.string(), z.unknown()),
+  annotations: z.object({ readOnlyHint: z.boolean().optional(), destructiveHint: z.boolean().optional(), title: z.string().optional() }).optional(),
+});
+
 export const RunConfig = z.object({
   model: z.string().optional(),
   maxTurns: z.number().int().positive().optional(),
@@ -13,13 +21,17 @@ export const RunConfig = z.object({
   workspaceLabel: z.string().optional(),
   /** Tools the host runs on the agent's behalf (e.g. web_search, web_fetch). The runner offers only these. */
   hostTools: z.array(z.string()).optional(),
+  /** The person's connected apps and their tools. Calls go to the host (host_tool "mcp"); the runner never sees a token. */
+  connectors: z.array(z.object({ server: z.string(), name: z.string(), tools: z.array(ConnectorTool) })).optional(),
+  /** Apps the agent may ask the person to connect (or reconnect), via suggest_connector. */
+  suggestable: z.array(z.object({ id: z.string(), name: z.string(), description: z.string(), reconnect: z.boolean().optional() })).optional(),
 });
 export type RunConfig = z.infer<typeof RunConfig>;
 
 export const HostMsg = z.discriminatedUnion("t", [
   z.object({ t: z.literal("start"), prompt: z.string().min(1), resume: z.string().optional(), config: RunConfig.default({}) }),
   /** A follow-up user message. Runs after the current turn, continuing the same conversation. */
-  z.object({ t: z.literal("message"), text: z.string().min(1) }),
+  z.object({ t: z.literal("message"), text: z.string().min(1), /** Replaces the run config if this message starts a new run. */ config: RunConfig.optional() }),
   z.object({
     t: z.literal("permission_result"),
     reqId: z.string(),

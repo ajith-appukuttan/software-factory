@@ -127,14 +127,66 @@ Eval: "Summarise my unread email from today and draft replies" against a test Gm
 ## Done when
 
 - [ ] Gmail, Google Drive, Google Calendar, Slack and Notion connect and work.
-- [ ] Reads run freely; every write shows an approval.
-- [ ] Tokens never enter the sandbox.
+- [x] Reads run freely; every write shows an approval.
+- [x] Tokens never enter the sandbox.
 
 ## Risks
 
 - **Google OAuth verification** for sensitive scopes takes weeks: start the app review early; use test users meanwhile.
 - **Tool-list bloat:** on-demand schemas (step 4).
 - **Third-party MCP server quality:** pin versions, run them yourself, and review their code before use.
+
+## As built
+
+- **Official remote MCP servers**, checked December 2026: Google Workspace has one per product
+  (`https://gmailmcp.googleapis.com/mcp/v1`, `drivemcp…`, `calendarmcp…`) and needs your own OAuth client (no
+  dynamic registration); Slack is `https://mcp.slack.com/mcp` with your own Slack app (user-token OAuth,
+  `user_scope`); Notion is `https://mcp.notion.com/mcp`, whose OAuth is discovered from the server and whose client
+  this server registers itself (no setup). An app only appears once its credentials are set
+  (`connectorsFromEnv`). Scopes are the narrow ones the vendors list (Gmail read + compose, Drive read +
+  `drive.file`, Calendar read + events), each with a plain-words line for the settings page.
+- **OAuth via the MCP SDK's client auth** (`discoverOAuthServerInfo`, `registerClient`, `startAuthorization`,
+  `exchangeAuthorization`, `refreshAuthorization`): PKCE always, RFC 8707 `resource` when the server publishes
+  protected-resource metadata, Google's `access_type=offline&prompt=consent` for refresh tokens.
+- **Storage (`002_connections.sql`):** `connections` (tokens as encrypted JSON), `oauth_states` (10-minute,
+  single-use, PKCE verifier encrypted), `oauth_clients` (registered clients, encrypted). `TokenCipher`: AES-256-GCM,
+  `v1:<key id>:…`, the row (`user:connector`) bound as associated data so a ciphertext can't be moved to another
+  row, old keys kept for rotation. Without `TOKEN_ENC_KEY` a key is generated once in `DATA_DIR/token.key` (mode 600).
+- **Gateway (`connectors/gateway.ts`):** one MCP client per (person, app), Streamable HTTP, the token added to
+  each request by a custom `fetch` (so a refresh needs no reconnect), closed after 10 minutes idle. Results wrapped
+  as `<untrusted source="gmail">`. Network error: one retry. 401: one forced refresh and retry; then the
+  connection is marked `needs_reauth`. Tool names are made valid for the model (`gmail.create_draft` →
+  `gmail_create_draft`, hashed if `mcp__<app>__<tool>` would pass 64 characters), mapped back on the call.
+- **In the sandbox:** each new run's config lists the connected apps with their tools (JSON schemas as the app
+  sends them) and the apps the agent may suggest; follow-up messages that start a new run carry a fresh config,
+  so an app connected mid-task works on "Continue". The runner registers each app as an in-process MCP server whose
+  calls go to the host as `host_tool` `mcp`. Checked first against the real SDK: raw schemas reach the model
+  unchanged and calls pass `canUseTool`.
+- **Permissions:** tools the app marks `readOnlyHint` run without asking, as do names with a read verb
+  (also after an app prefix, `notion-search`); everything else asks. The hard floor now also catches side-effect
+  words joined with `-` or `.` (`notion-create-pages`), so a tool that claims to be read-only but is named like a
+  send still asks. **The host re-checks**: it runs only an app call that the policy or the person allowed, with
+  exactly that input, once; anything else from the sandbox is refused and logged.
+- **Suggesting apps:** `suggest_connector` (host tool, tier auto) puts a `connector_suggestion` card in the
+  chat (hazard-striped until connected). Connect goes to the app's sign-in and back to the task; the card then
+  offers Continue, which sends "I've connected X. Please continue." A dead connection shows a Reconnect card
+  automatically. On-demand tool schemas (`list_connector_tools`) aren't built: tools are capped at 60 per app,
+  which covers these five; add it when someone connects many apps.
+- **UI:** `/settings/connections` (Connected apps in the sidebar): status, account where the app says (Google's
+  `id_token` email), what connecting allows, Connect / Reconnect / Disconnect (revokes where supported). Log rows
+  read "Used search notes (Notes)".
+- **Return paths:** only same-site paths (`/s/…`); the callback also checks the sign-in finished as the person who
+  started it (one local user until Stage 16, but the check is in place).
+- **Tests:** a fake app (`test/fakeApp.ts`: OAuth with discovery, registration, PKCE, refresh, revocation, a consent
+  page, and an MCP server requiring its tokens, with a note carrying an injection and a "read-only" send tool).
+  Covered: cipher (row binding, wrong key, rotation, key file mode); bad/used/expired/mismatched state (400);
+  tokens encrypted at rest; refresh before expiry; 401 → refresh → needs_reauth → reconnect card; reads auto, writes
+  ask, the fake read-only send asks; unapproved or altered calls refused by the host; no token in anything sent to
+  the runner; end to end with the real runner and SDK, where the agent's own shell finds no token in its environment
+  or files; browser test of the whole connect-and-continue flow. `pnpm --filter @sf/server dev:fake`, then ask
+  "Where is the team offsite?", to try it.
+- **Not verified here:** the five real apps (needs your Google OAuth client, Slack app and accounts). The
+  Gmail eval (draft replies, nothing sent) needs a test account.
 
 ## Next
 

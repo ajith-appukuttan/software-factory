@@ -16,6 +16,7 @@
     "@fastify/cors": "^11.4.3",
     "@fastify/multipart": "^10.1.10",
     "@fastify/websocket": "^11.3.8",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@sf/agent": "workspace:*",
     "@sf/shared": "workspace:*",
     "@sf/webtools": "workspace:*",

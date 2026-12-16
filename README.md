@@ -22,7 +22,8 @@ in a sandbox, asks before risky steps, and hands back finished files.
 | 09 Persistence | ✅ Tasks, history, files and the approval log kept in SQLite; restart recovery with Resume; automatic task names |
 | 10 Skills | ✅ Word, Excel, PowerPoint and PDF skills the agent loads when it needs them, with helpers and self-checks |
 | 11 Web search and fetch | ✅ The agent searches and reads pages through the server (the sandbox stays offline), with sources listed under answers |
-| 12 MCP connectors | Next |
+| 12 MCP connectors | ✅ Gmail, Drive, Calendar, Slack and Notion through their official MCP servers; sign-ins encrypted and kept on the server; reads run, writes ask |
+| 13 Browser tool | Next |
 
 ## Layout
 
@@ -59,7 +60,8 @@ pnpm --filter @sf/web dev            # http://localhost:5173
 
 The fake model plays one job (it looks for notes, asks who the update is for, writes a file and reports back),
 so you can click through the whole flow. Ask "What does the Acme Team plan cost?" for a second job: a web
-search and a page read from a local demo site, answered with sources. Use `pnpm --filter @sf/server dev` with a real key instead.
+search and a page read from a local demo site, answered with sources. Ask "Where is the team offsite?" for a third:
+the agent asks you to connect a fake notes app (a real OAuth sign-in with a consent page), then reads it. Use `pnpm --filter @sf/server dev` with a real key instead.
 
 Browser tests: `pnpm --filter @sf/web e2e` (set `PW_CHANNEL=chrome` to use your installed Chrome, and
 `SF_SCREENSHOTS=./shots` to save screenshots).
@@ -83,6 +85,9 @@ pnpm --filter @sf/server smoke "Create outputs/hello.txt"      # in another term
 | `POST` | `/sessions/:id/uploads` | Upload files (multipart, 100 MB each, 1 GB per task); attach their ids to a message |
 | `GET` | `/sessions/:id/files` · `/sessions/:id/files/:fileId` | List · download (`?inline=1` to view safe types) |
 | `GET` | `/sessions/:id/files/:fileId/preview.pdf` | PDF preview of an Office file (needs LibreOffice) |
+| `GET` | `/connections` | The apps people can connect, and their status |
+| `GET` | `/connections/:id/start?return_to=/path` · `/connections/:id/callback` | Connect an app (OAuth sign-in) · where the app sends the browser back |
+| `DELETE` | `/connections/:id` | Disconnect (revokes the token where the app supports it) |
 | `WS` | `/sessions/:id/stream?after=N` | Events after N, then live; reconnect with the last number you saw |
 
 Everything is kept under `DATA_DIR` (default `./data`): the database `app.db` (tasks, their event history,

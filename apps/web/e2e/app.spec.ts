@@ -141,3 +141,44 @@ test("a question that needs the web is answered with sources", async ({ page }) 
   await expect(link).toHaveAttribute("rel", /noopener/);
   await snap(page, "5-sources");
 });
+
+test("the agent asks for an app; connecting it lets the task continue", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Message").fill("Where is the team offsite?");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/s\/s_/);
+  const taskUrl = page.url();
+
+  // The agent can't see the notes yet, so it asks for the app.
+  const card = page.getByTestId("connector-card");
+  await expect(card).toContainText("Connect Fake Notes");
+  await expect(card).toContainText("to search your notes for the offsite plans");
+  await expect(page.getByText("isn't connected yet")).toBeVisible();
+  await snap(page, "6-connect-card");
+
+  // Sign in with the app (its own consent page), and come back to the task.
+  await card.getByRole("link", { name: "Connect Fake Notes" }).click();
+  await expect(page.getByText("Software Factory wants to search, read and create notes as you.")).toBeVisible();
+  await page.getByRole("link", { name: "Allow" }).click();
+  await expect(page).toHaveURL(new RegExp(`${taskUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\?connected=notes$`));
+  await expect(card).toContainText("Fake Notes is connected.");
+
+  await card.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("I've connected Fake Notes. Please continue.")).toBeVisible();
+  const log = page.getByTestId("tool-log").last();
+  await expect(log).toContainText("Used search notes (Notes)");
+  await expect(page.getByText("Lisbon, 12-14 May")).toBeVisible();
+  await expect(page.getByText("I ignored it")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Continue" })).toHaveCount(0);
+  await snap(page, "7-after-connect");
+
+  // The settings page shows it connected, and can disconnect it.
+  await page.goto("/settings/connections");
+  const row = page.getByTestId("app-notes");
+  await expect(row).toContainText("Connected");
+  await snap(page, "8-apps");
+  page.once("dialog", (d) => void d.accept());
+  await row.getByRole("button", { name: "Disconnect" }).click();
+  await expect(row).toContainText("Not connected");
+  await expect(row.getByRole("link", { name: "Connect" })).toBeVisible();
+});

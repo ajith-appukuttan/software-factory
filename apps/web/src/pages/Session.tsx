@@ -86,6 +86,7 @@ export function Session() {
               status={status}
               onAnswer={(qid, answers) => api.answer(id!, qid, { answers })}
               onDecide={(aid, allow) => api.approve(id!, aid, allow)}
+              onContinue={(name) => api.send(id!, { text: `I've connected ${name}. Please continue.`, attachments: [] })}
             />
           )}
           <div className="mx-auto w-full max-w-[46rem] px-5 pb-5 md:px-8">

@@ -37,7 +37,12 @@ export function toolLabel(name: string, input: unknown): { verb: string; target?
       return { verb: "Read", target: typeof i.url === "string" ? i.url.replace(/^https?:\/\/(www\.)?/, "") : undefined };
     default: {
       const mcp = /^mcp__([^_]+)__(.+)$/.exec(name);
-      if (mcp) return { verb: `Used ${mcp[1]}`, target: mcp[2]!.replace(/_/g, " ") };
+      // A connected app's tool: "Used search notes (Notes)".
+      if (mcp) {
+        const app = mcp[1]!.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+        const words = mcp[2]!.replace(/^[a-z0-9]+[-.](?=[a-z])/i, "").replace(/[-_.]+/g, " ");
+        return { verb: "Used", target: `${words} (${app})` };
+      }
       return { verb: `Used ${name}` };
     }
   }

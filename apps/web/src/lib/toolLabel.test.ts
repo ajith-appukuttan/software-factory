@@ -5,7 +5,8 @@ describe("toolLabel", () => {
   it("reads like a sentence and hides the workspace prefix", () => {
     expect(toolLabel("Write", { file_path: "/workspace/outputs/report.docx" })).toEqual({ verb: "Wrote", target: "outputs/report.docx" });
     expect(toolLabel("Bash", { command: "python a.py\necho done" })).toEqual({ verb: "Ran", target: "python a.py" });
-    expect(toolLabel("mcp__gmail__search_threads", {})).toEqual({ verb: "Used gmail", target: "search threads" });
+    expect(toolLabel("mcp__gmail__search_threads", {})).toEqual({ verb: "Used", target: "search threads (Gmail)" });
+    expect(toolLabel("mcp__notion__notion-create-pages", {})).toEqual({ verb: "Used", target: "create pages (Notion)" });
     expect(toolLabel("Mystery", {})).toEqual({ verb: "Used Mystery" });
     expect(toolLabel("mcp__sf__send_file", { path: "outputs/report.docx" })).toEqual({ verb: "Sent", target: "outputs/report.docx" });
     expect(toolLabel("mcp__sf__web_search", { query: "acme pricing" })).toEqual({ verb: "Searched the web for", target: "acme pricing" });

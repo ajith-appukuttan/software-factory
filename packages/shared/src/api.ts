@@ -69,3 +69,19 @@ export type ListFilesRes = z.infer<typeof ListFilesRes>;
 
 export const ErrorRes = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 export type ErrorRes = z.infer<typeof ErrorRes>;
+
+/** One of the apps a person can connect (Stage 12). */
+export const ConnectionInfo = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  /** What connecting allows, in plain words. */
+  scopes: z.array(z.string()),
+  status: z.enum(["connected", "needs_reauth", "not_connected"]),
+  /** Who it's connected as, when the app says (e.g. an email address). */
+  account: z.string().optional(),
+  connectedAt: z.string().optional(),
+});
+export type ConnectionInfo = z.infer<typeof ConnectionInfo>;
+export const ListConnectionsRes = z.object({ items: z.array(ConnectionInfo) });
+export type ListConnectionsRes = z.infer<typeof ListConnectionsRes>;

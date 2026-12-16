@@ -7,6 +7,8 @@ import type { EventBus } from "./events/bus";
 import { PdfConverter } from "./files/convert";
 import type { FileStore } from "./files/store";
 import { fileRoutes } from "./routes/files";
+import { connectionRoutes } from "./routes/connections";
+import type { Connections } from "./connectors/connections";
 import { sessionRoutes } from "./routes/sessions";
 import { streamRoutes } from "./routes/stream";
 import { errorHandler } from "./routes/validate";
@@ -25,6 +27,8 @@ export interface AppServices {
   bus: EventBus;
   files?: FileStore;
   converter?: PdfConverter;
+  /** Connected apps (Stage 12), with where to send people after signing in. */
+  connections?: { connections: Connections; appUrl: string; onChange?: (userId: string, id: string) => void };
 }
 
 /** Builds the API app without starting it, so tests can use app.inject(). */
@@ -48,6 +52,7 @@ export async function buildApp(opts: FastifyServerOptions = {}, services?: AppSe
     await app.register(async (scope) => {
       sessionRoutes(scope, services);
       streamRoutes(scope, services);
+      if (services.connections) connectionRoutes(scope, services.connections);
       if (services.files) fileRoutes(scope, { sessions: services.sessions, files: services.files, converter: services.converter ?? new PdfConverter() });
     });
   }

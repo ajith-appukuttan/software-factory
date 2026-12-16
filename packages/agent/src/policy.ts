@@ -14,6 +14,11 @@ export interface ToolRequest {
   input: Record<string, unknown>;
   /** The session's workspace folder, as the agent sees it. */
   workspace: string;
+  /**
+   * For a connected app's tool: true when the app marks it read-only (MCP readOnlyHint). Lets reads run
+   * without asking; the hard floor still applies, so a "read-only" tool named like a send still asks.
+   */
+  readOnly?: boolean;
 }
 
 /** What the person sees on an approval card. */
@@ -90,7 +95,7 @@ export const defaultRules: Rule[] = [
 
   // Planning and bookkeeping tools.
   { tool: /^(TodoWrite|TaskCreate|TaskUpdate|TaskList|TaskGet|Task|Agent|Skill|ExitPlanMode)$/, tier: "auto" },
-  { tool: /^mcp__sf__(task_create|task_update|send_file|load_skill)$/, tier: "auto" },
+  { tool: /^mcp__sf__(task_create|task_update|send_file|load_skill|suggest_connector)$/, tier: "auto" },
 
   // Reading the web (Stage 11 moves fetching to the host).
   { tool: /^(WebSearch|WebFetch|mcp__sf__web_search|mcp__sf__web_fetch)$/, tier: "auto" },
@@ -108,11 +113,12 @@ export const defaultRules: Rule[] = [
   },
 
   // The person's apps (Stage 12): reading is fine; everything else falls through to "ask".
-  { tool: /^mcp__(?!sf__)[^_]+(?:_[^_]+)*__(get|list|search|read|fetch|find|query|describe|view)[a-z_]*$/i, tier: "auto" },
+  { tool: /^mcp__(?!sf__)/, when: (_i, r) => r.readOnly === true, tier: "auto" },
+  { tool: /^mcp__(?!sf__)[^_]+(?:_[^_]+)*__(?:[a-z0-9]+[-_.])?(get|list|search|read|fetch|find|query|describe|view)[a-z_-]*$/i, tier: "auto" },
 ];
 
 /** Side effects outside the sandbox that must never run without a person's yes. */
-const SIDE_EFFECT = /(^|_)(send|reply|forward|post|publish|create|update|delete|remove|archive|trash|move|pay|purchase|buy|transfer|submit|schedule|invite|share|upload|write|edit|modify|cancel|book)/i;
+const SIDE_EFFECT = /(^|[_.-])(send|reply|forward|post|publish|create|update|delete|remove|archive|trash|move|pay|purchase|buy|transfer|submit|schedule|invite|share|upload|write|edit|modify|cancel|book)/i;
 
 /** True for tools that act outside the sandbox (the person's apps, the web). */
 const isExternal = (tool: string) => /^mcp__/.test(tool) && !/^mcp__sf__(task_|send_file|load_skill|web_)/.test(tool);

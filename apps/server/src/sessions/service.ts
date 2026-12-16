@@ -14,6 +14,9 @@ import type { Sandbox, SandboxManager } from "../sandbox";
 import { ConflictError, NotFoundError } from "./errors";
 import type { SessionRecord, SessionStore } from "./store";
 import { provisionalTitle, type Titler } from "./title";
+import { ReauthNeededError, type Connections } from "../connectors/connections";
+import type { McpGateway } from "../connectors/gateway";
+import type { RunConfig } from "@sf/shared";
 
 export type Decision = { allow: true; updatedInput?: Record<string, unknown> } | { allow: false; message: string };
 type DecidedBy = "user" | "timeout" | "stopped";
@@ -35,6 +38,8 @@ export interface SessionServiceOptions {
    * Without them the agent has no web tools.
    */
   hostTools?: HostTools;
+  /** The person's connected apps (Stage 12). Without them the agent has no app tools. */
+  connectors?: { connections: Connections; gateway: McpGateway };
   /** Names a task from its first message. Without one, the message itself (shortened) is the title. */
   titler?: Titler;
   textBatchMs?: number;
@@ -62,8 +67,21 @@ interface Live {
   running: boolean;
   batcher: TextBatcher;
   pending: Map<string, Pending>;
+  /** Whose session this is (app tools run with this person's connections). */
+  userId?: string;
+  /** App calls the policy or the person allowed and that haven't run yet (tool + exact input). */
+  allowed?: string[];
+  /** App tools offered in the current run: agent tool name → marked read-only by the app. */
+  readOnly?: Map<string, boolean>;
   /** Runs host tools for the current run (its own limits); replaced when a new run starts. */
   hostCall?: (name: string, input: unknown) => Promise<{ ok: boolean; content: string }>;
+}
+
+/** A call's identity for matching an approval: tool name and input with keys in a fixed order. */
+function callKey(tool: string, input: unknown): string {
+  const stable = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(stable) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, stable(x)])) : v;
+  return `${tool} ${JSON.stringify(stable(input))}`;
 }
 
 export const newId = (prefix: string) => `${prefix}_${randomBytes(9).toString("base64url").replace(/[^A-Za-z0-9]/g, "x")}`;
@@ -233,14 +251,16 @@ export class SessionService {
         return;
       }
       live.running = true;
+      live.userId = userId;
       live.hostCall = this.o.hostTools?.forRun();
       await this.setStatus(id, "running");
+      // Each new run gets the current list of apps and tools (the person may have connected one since).
+      const config = await this.runConfig(userId, live);
       if (!live.started) {
         live.started = true;
-        const config = { model: this.o.model, ...(this.o.hostTools ? { hostTools: [...this.o.hostTools.available()] } : {}) };
         live.sandbox.conn.send({ t: "start", prompt, resume: s.sdkSessionId ?? undefined, config });
       } else {
-        live.sandbox.conn.send({ t: "message", text: prompt });
+        live.sandbox.conn.send({ t: "message", text: prompt, config });
       }
     });
   }
@@ -340,10 +360,69 @@ export class SessionService {
 
   // ---- internals ------------------------------------------------------------
 
-  /** Runs a tool the sandbox can't (it has no internet) and sends the result back to the runner. */
+  private async runConnectorTool(id: string, live: Live, name: string, input: Record<string, unknown>): Promise<{ ok: boolean; content: string }> {
+    const c = this.o.connectors;
+    if (!c || !live.userId) return { ok: false, content: "Apps aren't available here." };
+    if (name === "suggest_connector") return this.suggestConnector(id, String(input.connector ?? ""), String(input.reason ?? "").slice(0, 200));
+    const server = String(input.server ?? "");
+    const tool = String(input.tool ?? "");
+    const agentTool = `mcp__${server}__${tool}`;
+    const args = (input.args ?? {}) as Record<string, unknown>;
+    if (!live.readOnly?.has(agentTool)) return { ok: false, content: `${agentTool} isn't available in this run.` };
+    // The sandbox is untrusted: run only a call the permission check allowed, with exactly that input, once.
+    const i = live.allowed?.indexOf(callKey(agentTool, args)) ?? -1;
+    if (i < 0) {
+      this.log(`[${id}] refused an app call that wasn't approved: ${agentTool}`);
+      return { ok: false, content: `${agentTool} wasn't approved with this input.` };
+    }
+    live.allowed!.splice(i, 1);
+    try {
+      return await c.gateway.call(live.userId, server, tool, args);
+    } catch (err) {
+      if (err instanceof ReauthNeededError) {
+        await this.suggestConnector(id, server, "it stopped accepting the saved sign-in", true);
+        return { ok: false, content: `${c.connections.def(server)?.name ?? server} needs reconnecting. The person has been asked to reconnect it; stop and tell them.` };
+      }
+      return { ok: false, content: `${server} failed: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+
+  /** What a new run may use: host tools, the person's connected apps (with their tools), apps it may suggest. */
+  private async runConfig(userId: string, live: Live): Promise<RunConfig> {
+    const config: RunConfig = { model: this.o.model, ...(this.o.hostTools ? { hostTools: [...this.o.hostTools.available()] } : {}) };
+    live.readOnly = new Map();
+    const c = this.o.connectors;
+    if (!c) return config;
+    const { tools, reauth } = await c.gateway.toolsFor(userId);
+    for (const app of tools) for (const t of app.tools) live.readOnly.set(`mcp__${app.server}__${t.name}`, t.annotations?.readOnlyHint === true);
+    const connected = new Set(tools.map((t) => t.server));
+    config.connectors = tools.map((t) => ({ server: t.server, name: t.name, tools: t.tools }));
+    config.suggestable = c.connections
+      .list(userId)
+      .filter((x) => !connected.has(x.id))
+      .map((x) => ({ id: x.id, name: x.name, description: x.description, ...(x.status !== "not_connected" || reauth.includes(x.id) ? { reconnect: true } : {}) }));
+    return config;
+  }
+
+  /** Asks the person to connect (or reconnect) an app: a card in the chat. */
+  private async suggestConnector(id: string, connector: string, reason: string, reconnect?: boolean): Promise<{ ok: boolean; content: string }> {
+    const def = this.o.connectors?.connections.def(connector);
+    if (!def) return { ok: false, content: `There's no app called ${connector}.` };
+    const status = this.o.connectors!.connections.list(this.live.get(id)?.userId ?? "").find((x) => x.id === connector)?.status;
+    const again = reconnect ?? status === "needs_reauth";
+    await this.o.bus.publish(id, { type: "connector_suggestion", connector, name: def.name, reason, reconnect: again });
+    return {
+      ok: true,
+      content: `The person now sees a card asking them to ${again ? "reconnect" : "connect"} ${def.name}. Stop here and tell them in one line; they'll say when it's done.`,
+    };
+  }
+
+  /** Runs a tool the sandbox can't (it has no internet, and holds no tokens) and sends the result back to the runner. */
   private async runHostTool(id: string, live: Live, reqId: string, name: string, input: Record<string, unknown>) {
     let r: { ok: boolean; content: string };
-    if (!this.o.hostTools?.available().includes(name) || !live.hostCall) r = { ok: false, content: `${name} isn't available.` };
+    if (name === "mcp" || name === "suggest_connector") {
+      r = await this.runConnectorTool(id, live, name, input);
+    } else if (!this.o.hostTools?.available().includes(name) || !live.hostCall) r = { ok: false, content: `${name} isn't available.` };
     else {
       try {
         r = await live.hostCall(name, input);
@@ -426,6 +505,8 @@ export class SessionService {
     } catch (err) {
       d = { allow: false, message: `Permission check failed: ${err instanceof Error ? err.message : err}` };
     }
+    // App calls are checked again when they reach the host: remember exactly what was allowed.
+    if (d.allow && /^mcp__(?!sf__)/.test(tool)) (live.allowed ??= []).push(callKey(tool, d.updatedInput ?? input));
     if (live.sandbox.conn.isClosed) return;
     try {
       live.sandbox.conn.send(
@@ -437,7 +518,7 @@ export class SessionService {
   }
 
   private async applyPolicy(id: string, live: Live, reqId: string, tool: string, input: Record<string, unknown>): Promise<Decision> {
-    const r = this.policy.evaluate({ tool, input, workspace: live.sandbox.workspacePath });
+    const r = this.policy.evaluate({ tool, input, workspace: live.sandbox.workspacePath, readOnly: live.readOnly?.get(tool) });
     const audit = (decision: "allow" | "deny", decidedBy: "policy" | DecidedBy, approvalId?: string) =>
       this.o.audit?.record({ sessionId: id, tool, input, tier: r.tier, rule: r.rule, decision, decidedBy, approvalId });
 

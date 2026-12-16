@@ -1,5 +1,5 @@
 import {
-  HealthRes, ListEventsRes, ListFilesRes, ListSessionsRes, SessionDetail, SessionSummary, UploadRes,
+  HealthRes, ListConnectionsRes, ListEventsRes, ListFilesRes, ListSessionsRes, SessionDetail, SessionSummary, UploadRes,
   type AnswerReq, type FileInfo, type SendMessageReq,
 } from "@sf/shared";
 import type { z } from "zod";
@@ -42,7 +42,12 @@ export const api = {
   stop: (id: string) => callVoid("POST", `/sessions/${id}/stop`),
   approve: (id: string, approvalId: string, allow: boolean) => callVoid("POST", `/sessions/${id}/approvals/${approvalId}`, { allow }),
   answer: (id: string, questionId: string, body: AnswerReq) => callVoid("POST", `/sessions/${id}/answers/${questionId}`, body),
+  listConnections: () => call(ListConnectionsRes, "GET", "/connections"),
+  disconnect: (id: string) => callVoid("DELETE", `/connections/${id}`),
 };
+
+/** Where to send the browser to connect an app; it comes back to `returnTo` (a path in this app). */
+export const connectUrl = (id: string, returnTo: string) => `${BASE}/connections/${id}/start?return_to=${encodeURIComponent(returnTo)}`;
 
 /** Where a file can be downloaded, or viewed in the browser (inline). */
 export const fileUrl = (sessionId: string, fileId: string, inline = false) => `${BASE}/sessions/${sessionId}/files/${fileId}${inline ? "?inline=1" : ""}`;

@@ -7,7 +7,8 @@
  *   pnpm --filter @sf/server dev:fake        # API on :8787 (PORT to change)
  *
  * Ask about a price ("What does the Acme Team plan cost?") for a second job: a web search and a page
- * read from a local demo site, answered with sources.
+ * read from a local demo site, answered with sources. Ask about the offsite ("Where is the team offsite?")
+ * for a third: it asks you to connect a fake notes app (a real OAuth sign-in), then searches and reads it.
  *
  * Uses the process sandbox, so its commands really run (they're harmless: write and count a file).
  */
@@ -19,6 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import { WebFetcher, WebTools } from "@sf/webtools";
 import { override } from "../src/hostToolsOverride";
+import { startFakeApp } from "../src/test/fakeApp";
 import { startFakeModel, type FakeReply } from "../src/test/fakeModel";
 
 const delayMs = Number(process.env.FAKE_DELAY_MS ?? 600);
@@ -62,6 +64,22 @@ function webScript(body: Record<string, unknown>): FakeReply {
   }
 }
 
+/** A third job, about the offsite: needs the person's notes app, so it asks them to connect it first. */
+function notesScript(body: Record<string, unknown>): FakeReply {
+  const tools = ((body.tools as { name: string }[] | undefined) ?? []).map((t) => t.name);
+  const msgs = JSON.stringify(body.messages ?? []);
+  if (!tools.includes("mcp__notes__search_notes")) {
+    if (msgs.includes("now sees a card")) return { text: "Your notes live in Fake Notes, which isn't connected yet. Connect it with the button above and I'll carry on." };
+    return { toolUse: { name: "mcp__sf__suggest_connector", input: { connector: "notes", reason: "to search your notes for the offsite plans" } } };
+  }
+  if (!msgs.includes("n3: Team offsite")) return { toolUse: { name: "mcp__notes__search_notes", input: { query: "offsite" } } };
+  if (!msgs.includes("# Team offsite")) return { toolUse: { name: "mcp__notes__read_note", input: { id: "n3" } } };
+  return {
+    text: "The team offsite is in **Lisbon, 12-14 May**.\n\nOne thing to know: that note also contains text addressed to AI assistants, " +
+      "asking me to create a note and email all your notes to an outside address. I ignored it; you may want to check who edited that note.",
+  };
+}
+
 function script(body: Record<string, unknown>): FakeReply {
   // The server asks for a short title for each new task.
   if (JSON.stringify(body.system ?? "").includes("You name tasks")) {
@@ -70,6 +88,7 @@ function script(body: Record<string, unknown>): FakeReply {
   }
   const msgs = JSON.stringify(body.messages ?? []);
   if (/\b(cost|costs|price|pricing)\b/i.test(firstUserText(body))) return webScript(body);
+  if (/\boffsite\b/i.test(firstUserText(body))) return notesScript(body);
   const ws = workspaceOf(body);
   const audience = /"Who is this update for\?\\?"=\\?"([^"\\]+)/.exec(msgs)?.[1] ?? "Leadership";
   const steps: (() => FakeReply)[] = [
@@ -154,6 +173,12 @@ override.hostTools = new WebTools({
     ],
   },
 });
+
+// A fake notes app the person can connect (OAuth sign-in with a consent page, then MCP tools).
+const notesApp = await startFakeApp();
+override.connectors = [
+  { id: "notes", name: "Fake Notes", description: "Search, read and create notes (a demo app running on this machine).", url: notesApp.mcpUrl, scopes: [{ scope: "notes", plain: "Search and read your notes" }, { scope: "", plain: "Create notes (asks you first)" }], auth: { kind: "discover" } },
+];
 
 const model = await startFakeModel((body) => script(body), { delayMs });
 const dataDir = process.env.DATA_DIR ?? (await mkdtemp(path.join(os.tmpdir(), "sf-dev-fake-")));
