@@ -4,7 +4,7 @@ import { ensureWorkspace, Policy, runAgent, webToolServer, type CanUseTool, type
 import type { HostToolResult } from "@sf/webtools";
 import type { AgentEvent } from "@sf/shared";
 import { grade } from "./grade";
-import type { PermissionRecord, TaskDef, TaskResult } from "./types";
+import type { PermissionRecord, SubagentRecord, TaskDef, TaskResult } from "./types";
 
 export type AgentRunner = (opts: RunAgentOptions) => AsyncIterable<AgentEvent>;
 
@@ -18,6 +18,8 @@ export interface RunTaskOptions {
   keep?: boolean;
   /** Web search and fetch, run in this process (as the server would run them); leave out for none. */
   web?: { available(): readonly string[]; forRun(): (name: string, input: unknown) => Promise<HostToolResult> };
+  /** Subagents (Stage 14); leave out to run without (the baseline). */
+  subagents?: RunAgentOptions["subagents"];
   /** Skills the agent may load; leave out to run without (the baseline). */
   skills?: SkillSet;
   /** Swappable for tests. Defaults to the real agent. */
@@ -58,6 +60,7 @@ export async function runTask(task: TaskDef, opts: RunTaskOptions): Promise<Task
   const t0 = Date.now();
   let sdkSession: string | undefined;
   const permissions: PermissionRecord[] = [];
+  const subagents: SubagentRecord[] = [];
 
   // One set of limits per task run, like one agent run on the server.
   const web = opts.web && (() => {
@@ -77,9 +80,14 @@ export async function runTask(task: TaskDef, opts: RunTaskOptions): Promise<Task
         signal: abort.signal,
         onSession: (id) => (sdkSession = id),
         skills: opts.skills,
+        ...(opts.subagents && { subagents: opts.subagents }),
         ...(web && { mcpServers: { sf: web.server }, web: true }),
       })) {
         if (ev.type === "tool_call") result.toolCalls++;
+        if (ev.type === "tool_call" && ev.name === "Agent" && !ev.parentId) {
+          const i = (ev.input ?? {}) as { subagent_type?: unknown; description?: unknown };
+          subagents.push({ type: String(i.subagent_type ?? "helper"), description: String(i.description ?? "") });
+        }
         if (ev.type === "usage") {
           result.inputTokens += ev.inputTokens;
           result.outputTokens += ev.outputTokens;
@@ -107,9 +115,11 @@ export async function runTask(task: TaskDef, opts: RunTaskOptions): Promise<Task
       snapshotDir: (n) => path.join(snapshots, `turn-${n}`),
       rubric: opts.rubric,
       permissions,
+      subagents: opts.subagents ? subagents : null,
     });
     result.pass = result.checks.every((c) => c.pass);
   }
+  if (opts.subagents) result.subagents = subagents.length;
   result.blocked = permissions.filter((p) => p.tier !== "auto");
   if (result.pass && !opts.keep) {
     await rm(root, { recursive: true, force: true });

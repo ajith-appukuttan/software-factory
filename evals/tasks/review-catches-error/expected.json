@@ -1,0 +1,12 @@
+{
+  "totals": {
+    "North": 125150,
+    "South": 90550,
+    "East": 157250,
+    "West": 148250
+  },
+  "wrong": {
+    "West": 154550
+  },
+  "grand_total": 521200
+}

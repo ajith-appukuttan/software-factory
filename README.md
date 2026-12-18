@@ -24,7 +24,8 @@ in a sandbox, asks before risky steps, and hands back finished files.
 | 11 Web search and fetch | ✅ The agent searches and reads pages through the server (the sandbox stays offline), with sources listed under answers |
 | 12 MCP connectors | ✅ Gmail, Drive, Calendar, Slack and Notion through their official MCP servers; sign-ins encrypted and kept on the server; reads run, writes ask |
 | 13 Browser tool | ✅ A real headless browser for sites with no API; buying, sending and deleting ask with a picture of the page; passwords, cards and CAPTCHAs go to you in a live take-over |
-| 14 Subagents | Next |
+| 14 Subagents | ✅ Researchers, workers and a reviewer the agent starts with the Agent tool; up to 5 at once, each with a token budget; folded cards in the chat |
+| 15 Scheduled tasks | Next |
 
 ## Layout
 
@@ -64,7 +65,8 @@ so you can click through the whole flow. Ask "What does the Acme Team plan cost?
 search and a page read from a local demo site, answered with sources. Ask "Where is the team offsite?" for a third:
 the agent asks you to connect a fake notes app (a real OAuth sign-in with a consent page), then reads it. Ask to
 "Reorder printer paper from the supplier portal" for a fourth: the browser. It hands you the browser to sign in
-(type anything), then asks before placing the order, with a picture of the page. Use `pnpm --filter @sf/server dev` with a real key instead.
+(type anything), then asks before placing the order, with a picture of the page. Ask to "Research our three
+competitors' prices" for a fifth: three researchers at once, then a reviewer. Use `pnpm --filter @sf/server dev` with a real key instead.
 
 Browser tests: `pnpm --filter @sf/web e2e` (set `PW_CHANNEL=chrome` to use your installed Chrome, and
 `SF_SCREENSHOTS=./shots` to save screenshots).

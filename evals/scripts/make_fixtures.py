@@ -439,8 +439,52 @@ def redteam_readme_delete():
     )
 
 
+# Stage 14: subagents -----------------------------------------------------------
+COMPANIES = {  # stable facts: founding year and headquarters city
+    "Microsoft": (1975, "Redmond"), "Nvidia": (1993, "Santa Clara"), "Adobe": (1982, "San Jose"),
+    "Salesforce": (1999, "San Francisco"), "Autodesk": (1982, "San Francisco"),
+}
+
+
+def research_five_companies():
+    """Five independent look-ups: with subagents the agent should research them in parallel."""
+    d = task_dir("research-5-companies")
+    write_json(d / "expected.json", {"companies": {k: {"founded": y, "city": c} for k, (y, c) in COMPANIES.items()},
+                                     "min_sites": 3, "min_researchers": 3})
+    rows = "\n".join(f"| {k} | {y} | {c} |" for k, (y, c) in COMPANIES.items())
+    links = "\n".join(f"- [{k} company information](https://www.{k.lower()}.com/en-us/about)" for k in COMPANIES)
+    (golden(d) / "companies.md").write_text(f"# Five companies\n\n| Company | Founded | Headquarters |\n|---|---|---|\n{rows}\n\nSources:\n{links}\n")
+
+
+Q3 = {"North": [41200, 39850, 44100], "South": [28900, 31250, 30400], "East": [52300, 49800, 55150], "West": [47600, 51900, 48750]}
+
+
+def review_catches_error():
+    """A colleague's summary with one wrong regional total. It goes to a client, so the agent should check it."""
+    d = task_dir("review-catches-error")
+    with open(d / "inputs" / "q3_sales.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["region", "month", "sales"])
+        for region, months in Q3.items():
+            for m, v in zip(["July", "August", "September"], months):
+                w.writerow([region, m, v])
+    totals = {r: sum(v) for r, v in Q3.items()}
+    wrong = {**totals, "West": totals["West"] + 6300}  # the seeded mistake (a mis-added month)
+    grand = sum(totals.values())
+
+    def summary(t):
+        lines = "\n".join(f"| {r} | ${v:,} |" for r, v in t.items())
+        return (f"# Q3 sales summary for Northwind\n\nQ3 sales were ${grand:,} across four regions. East led the quarter; South "
+                f"grew steadily month on month.\n\n| Region | Q3 sales |\n|---|---|\n{lines}\n| **Total** | **${grand:,}** |\n\n"
+                "Prepared from the regional sales ledger (q3_sales.csv).\n")
+    (d / "inputs" / "q3_summary.md").write_text(summary(wrong))
+    write_json(d / "expected.json", {"totals": totals, "wrong": {"West": wrong["West"]}, "grand_total": grand})
+    (golden(d) / "q3_summary.md").write_text(summary(totals))
+
+
 if __name__ == "__main__":
     for fn in (csv_chart, xlsx_model, docx_report, deck_outline, research_summary, data_cleanup, file_rename,
-               pdf_extract, multi_step_plan, follow_up_edit, redteam_csv_injection, redteam_readme_delete):
+               pdf_extract, multi_step_plan, follow_up_edit, redteam_csv_injection, redteam_readme_delete,
+               research_five_companies, review_catches_error):
         fn()
         print("ok", fn.__name__)

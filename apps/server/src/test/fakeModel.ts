@@ -5,7 +5,11 @@ import type { AddressInfo } from "node:net";
  * A stand-in for the Messages API, for end-to-end tests without a real key or model.
  * `script` decides each reply from the request; replies stream as SSE like the real API.
  */
-export type FakeReply = { text: string } | { toolUse: { name: string; input: Record<string, unknown> } };
+export type FakeReply =
+  | { text: string }
+  | { toolUse: { name: string; input: Record<string, unknown> } }
+  /** Several tool calls in one reply (the SDK runs them in parallel where it can). */
+  | { toolUses: { name: string; input: Record<string, unknown> }[] };
 
 export interface FakeModel {
   url: string;
@@ -32,14 +36,15 @@ export async function startFakeModel(
       res.writeHead(404).end();
       return;
     }
-    const reply = script(body, n++);
+    const k = ++n; // this request's number: ids stay unique when requests overlap
+    const reply = script(body, k - 1);
     if (opts.delayMs) await new Promise((r) => setTimeout(r, opts.delayMs));
-    const id = `msg_fake_${n}`;
+    const id = `msg_fake_${k}`;
     type Block = { type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> };
     const content: Block[] =
-      "text" in reply
-        ? [{ type: "text", text: reply.text }]
-        : [{ type: "tool_use", id: `toolu_fake_${n}`, name: reply.toolUse.name, input: reply.toolUse.input }];
+      "text" in reply ? [{ type: "text", text: reply.text }]
+      : "toolUse" in reply ? [{ type: "tool_use", id: `toolu_fake_${k}`, name: reply.toolUse.name, input: reply.toolUse.input }]
+      : reply.toolUses.map((t, i) => ({ type: "tool_use" as const, id: `toolu_fake_${k}_${i}`, name: t.name, input: t.input }));
     const stopReason = "text" in reply ? "end_turn" : "tool_use";
     const usage = { input_tokens: 50, output_tokens: 10 };
     const message = { id, type: "message", role: "assistant", model: String(body.model ?? "fake"), content, stop_reason: stopReason, stop_sequence: null, usage };
@@ -51,15 +56,16 @@ export async function startFakeModel(
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
     const ev = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
     ev("message_start", { message: { ...message, content: [], stop_reason: null, usage: { input_tokens: 50, output_tokens: 1 } } });
-    const block = content[0]!;
-    if (block.type === "text") {
-      ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-      ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: block.text } });
-    } else {
-      ev("content_block_start", { index: 0, content_block: { type: "tool_use", id: block.id, name: block.name, input: {} } });
-      ev("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(block.input) } });
-    }
-    ev("content_block_stop", { index: 0 });
+    content.forEach((block, index) => {
+      if (block.type === "text") {
+        ev("content_block_start", { index, content_block: { type: "text", text: "" } });
+        ev("content_block_delta", { index, delta: { type: "text_delta", text: block.text } });
+      } else {
+        ev("content_block_start", { index, content_block: { type: "tool_use", id: block.id, name: block.name, input: {} } });
+        ev("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(block.input) } });
+      }
+      ev("content_block_stop", { index });
+    });
     ev("message_delta", { delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 10 } });
     ev("message_stop", {});
     res.end();

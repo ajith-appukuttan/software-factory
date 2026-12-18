@@ -68,7 +68,15 @@ describe("runAgent", () => {
     await collect(runAgent({ prompt: "go", cwd: "/tmp/ws", canUseTool: allow, queryFn, resume: "sdk-1" }));
     const { prompt, options } = queryFn.mock.calls[0]![0] as unknown as { prompt: string; options: Record<string, unknown> };
     expect(prompt).toBe("go");
-    expect(options).toMatchObject({ cwd: "/tmp/ws", canUseTool: allow, resume: "sdk-1", settingSources: [] });
+    expect(options).toMatchObject({ cwd: "/tmp/ws", resume: "sdk-1", settingSources: [] });
+    // The permission check is ours, passed through.
+    const asked = vi.fn(allow);
+    await collect(runAgent({ prompt: "go", cwd: "/tmp/ws", canUseTool: asked, queryFn }));
+    const check = (queryFn.mock.calls[1]![0] as unknown as { options: { canUseTool: (t: string, i: object, o: object) => Promise<unknown> } }).options.canUseTool;
+    await check("Write", { file_path: "a" }, { toolUseID: "t1" });
+    expect(asked).toHaveBeenCalledWith("Write", { file_path: "a" }, { toolUseID: "t1" });
+    expect(options).not.toHaveProperty("agents");
+    expect(options.env).toMatchObject({ CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" });
     expect(options.tools).toEqual(["Read", "Write", "Edit", "Bash", "Glob", "Grep", "AskUserQuestion", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"]);
     expect(String(options.systemPrompt)).toContain("/tmp/ws/outputs");
   });

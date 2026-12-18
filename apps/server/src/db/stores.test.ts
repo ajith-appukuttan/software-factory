@@ -21,7 +21,7 @@ describe("SQLite stores", () => {
     expect(tables).toEqual(expect.arrayContaining(["audit_log", "connections", "events", "files", "oauth_clients", "oauth_states", "schema_migrations", "sessions"]));
     db.close();
     const again = openDb(file);
-    expect((again.prepare("SELECT name FROM schema_migrations ORDER BY name").all() as { name: string }[]).map((r) => r.name)).toEqual(["001_init.sql", "002_connections.sql"]);
+    expect((again.prepare("SELECT name FROM schema_migrations ORDER BY name").all() as { name: string }[]).map((r) => r.name)).toEqual(["001_init.sql", "002_connections.sql", "003_audit_agent.sql"]);
     expect((again.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toBe("wal");
   });
 

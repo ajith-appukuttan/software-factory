@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Writable } from "node:stream";
-import { connectorServer, connectorsPrompt, runAgent, suggestConnectorDef, TaskTracker, webToolDefs, type CanUseTool, type HostToolCall, type RunAgentOptions, type SkillSet } from "@sf/agent";
+import { connectorServer, connectorsPrompt, runAgent, subagentOf, suggestConnectorDef, TaskTracker, webToolDefs, type CanUseTool, type HostToolCall, type RunAgentOptions, type SkillSet } from "@sf/agent";
 import { BrowserController } from "./tools/browser";
 import { browserLaunchOptions, browserToolDef } from "./tools/browser/tool";
 import { HostMsg, encodeLine, readLines, type AgentEvent, type RunConfig, type RunnerMsg } from "@sf/shared";
@@ -101,11 +101,12 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
   // In an object so TypeScript doesn't narrow it away: the run's own closure clears it.
   const state: { current: { abort: AbortController; done: Promise<void> } | null } = { current: null };
 
-  const canUseTool: CanUseTool = (tool, input) =>
+  const canUseTool: CanUseTool = (tool, input, o) =>
     new Promise<PermissionResult>((resolve) => {
       const reqId = randomUUID();
       pending.set(reqId, resolve);
-      send({ t: "permission_request", reqId, tool, input });
+      const agent = subagentOf(o);
+      send({ t: "permission_request", reqId, tool, input, ...(agent ? { agent } : {}) });
     });
 
   const denyAllPending = (message: string) => {
@@ -133,6 +134,7 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
           web: (config.hostTools ?? []).some((t) => t.startsWith("web_")),
           connectorsPrompt: connectorsPrompt((config.connectors ?? []).map((c) => ({ id: c.server, name: c.name })), config.suggestable ?? []),
           skills: opts.skills,
+          ...(config.subagents?.enabled === false ? {} : { subagents: { fastModel: config.subagents?.fastModel, tokenBudget: config.subagents?.tokenBudget } }),
           onSession: (id) => {
             if (id !== sdkSession) {
               sdkSession = id;

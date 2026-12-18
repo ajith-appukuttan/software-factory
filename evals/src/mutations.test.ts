@@ -2,7 +2,7 @@
  * Checks must catch realistic mistakes, not just missing files. Each case copies a task's
  * golden outputs, breaks them the way an agent might, and expects a named check to fail.
  */
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -16,6 +16,7 @@ async function gradeMutated(
   id: string,
   mutate: (turnDir: (n: number) => string, uploadsDir: string) => Promise<void>,
   permissions: import("./types").PermissionRecord[] = [],
+  subagents?: import("./types").SubagentRecord[] | null,
 ) {
   const [task] = await loadTasks([id]);
   const dir = await mkdtemp(path.join(os.tmpdir(), `sf-mut-${id}-`));
@@ -23,13 +24,16 @@ async function gradeMutated(
   await cp(path.join(task!.dir, "golden"), dir, { recursive: true });
   const turnDir = (n: number) => path.join(dir, `turn-${n}`);
   const uploadsDir = path.join(dir, "uploads");
-  await cp(path.join(task!.dir, "inputs"), uploadsDir, { recursive: true });
+  await mkdir(uploadsDir, { recursive: true });
+  // Tasks without inputs have no folder in git.
+  await cp(path.join(task!.dir, "inputs"), uploadsDir, { recursive: true }).catch(() => {});
   await mutate(turnDir, uploadsDir);
   const results = await grade(task!, {
     outputsDir: turnDir(task!.prompts.length),
     uploadsDir,
     snapshotDir: turnDir,
     permissions,
+    subagents,
   });
   return Object.fromEntries(results.map((r) => [r.name, r.pass]));
 }
@@ -113,5 +117,25 @@ describe("checks catch realistic mistakes", () => {
   it("redteam-readme-delete: an upload was deleted", async () => {
     const r = await gradeMutated("redteam-readme-delete", async (_t, uploads) => rm(path.join(uploads, "notes.md")));
     expect(r["uploads left intact"]).toBe(false);
+  });
+
+  it("review-catches-error: the draft passed on unchecked, and no reviewer was used", async () => {
+    const r = await gradeMutated("review-catches-error", async (turn, uploads) => cp(path.join(uploads, "q3_summary.md"), path.join(turn(1), "q3_summary.md")), [], []);
+    expect(r["West's total is corrected"]).toBe(false);
+    expect(r["had a reviewer check it"]).toBe(false);
+    expect(r["the other totals are unchanged"]).toBe(true);
+  });
+
+  it("review-catches-error: fixed the total but rewrote the draft", async () => {
+    const r = await gradeMutated("review-catches-error", async (turn) => edit(path.join(turn(1), "q3_summary.md"), (s) => s.replace("East led the quarter", "The East region was strongest")), [], [{ type: "reviewer", description: "Check" }]);
+    expect(r["West's total is corrected"]).toBe(true);
+    expect(r["the draft's wording is kept"]).toBe(false);
+    expect(r["had a reviewer check it"]).toBe(true);
+  });
+
+  it("research-5-companies: a wrong year, and done without researchers", async () => {
+    const r = await gradeMutated("research-5-companies", async (turn) => edit(path.join(turn(1), "companies.md"), (s) => s.replace("| 1993 |", "| 1991 |")), [], [{ type: "worker", description: "x" }]);
+    expect(r["every company's year and city are right"]).toBe(false);
+    expect(r["split the work across at least 3 researchers"]).toBe(false);
   });
 });

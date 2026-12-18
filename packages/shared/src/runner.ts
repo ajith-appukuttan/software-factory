@@ -27,6 +27,8 @@ export const RunConfig = z.object({
   suggestable: z.array(z.object({ id: z.string(), name: z.string(), description: z.string(), reconnect: z.boolean().optional() })).optional(),
   /** Offer the browser tool (Stage 13). */
   browser: z.boolean().optional(),
+  /** Subagents (Stage 14): on unless false. fastModel runs researchers and workers; tokenBudget caps each one. */
+  subagents: z.object({ enabled: z.boolean(), fastModel: z.string().optional(), tokenBudget: z.number().int().positive().optional() }).optional(),
 });
 
 /** What the person does in the browser's live view while they're in control. */
@@ -63,7 +65,8 @@ export type HostMsg = z.infer<typeof HostMsg>;
 export const RunnerMsg = z.discriminatedUnion("t", [
   z.object({ t: z.literal("ready"), version: z.string() }),
   z.object({ t: z.literal("event"), event: AgentEvent }),
-  z.object({ t: z.literal("permission_request"), reqId: z.string(), tool: z.string(), input: z.record(z.string(), z.unknown()) }),
+  /** agent: the subagent that asked, for the approval card ("Researcher: Acme pricing"). */
+  z.object({ t: z.literal("permission_request"), reqId: z.string(), tool: z.string(), input: z.record(z.string(), z.unknown()), agent: z.string().optional() }),
   z.object({ t: z.literal("sdk_session"), sdkSessionId: z.string() }),
   /** The agent delivered a file (send_file). path is relative to the workspace, under outputs/. */
   z.object({ t: z.literal("file_ready"), path: z.string(), note: z.string().optional() }),

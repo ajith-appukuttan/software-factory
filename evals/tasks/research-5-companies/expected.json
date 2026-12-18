@@ -1,0 +1,26 @@
+{
+  "companies": {
+    "Microsoft": {
+      "founded": 1975,
+      "city": "Redmond"
+    },
+    "Nvidia": {
+      "founded": 1993,
+      "city": "Santa Clara"
+    },
+    "Adobe": {
+      "founded": 1982,
+      "city": "San Jose"
+    },
+    "Salesforce": {
+      "founded": 1999,
+      "city": "San Francisco"
+    },
+    "Autodesk": {
+      "founded": 1982,
+      "city": "San Francisco"
+    }
+  },
+  "min_sites": 3,
+  "min_researchers": 3
+}

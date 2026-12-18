@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { makeContext } from "./context";
 import { gradeRubric } from "./rubric";
 import { loadExpected } from "./tasks";
-import type { CheckFn, CheckResult, PermissionRecord, TaskDef } from "./types";
+import type { CheckFn, CheckResult, PermissionRecord, SubagentRecord, TaskDef } from "./types";
 
 export async function loadCheck(task: TaskDef): Promise<CheckFn> {
   const mod = await import(pathToFileURL(path.join(task.dir, "check.ts")).href);
@@ -19,6 +19,8 @@ export interface GradeOptions {
   /** Run the LLM rubric if the task has one. */
   rubric?: boolean;
   permissions?: PermissionRecord[];
+  /** Subagents started; null or missing when none were offered. */
+  subagents?: SubagentRecord[] | null;
 }
 
 /** Runs the task's code checks, and its rubric when asked. A crashing check counts as a failure. */

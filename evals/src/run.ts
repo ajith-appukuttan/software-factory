@@ -8,6 +8,7 @@
  *
  * Options: --concurrency N (default 2), --model ID, --no-rubric, --keep, --min-pass-rate 0.5,
  *          --no-skills (run without the skills in skills/, to measure what they add),
+ *          --no-subagents (the main agent alone, to measure what subagents add),
  *          --no-web (no web tools; web_search needs BRAVE_API_KEY, web_fetch needs nothing)
  * Results go to evals/results/<timestamp>.json.
  */
@@ -33,6 +34,7 @@ const { values: args } = parseArgs({
     "no-rubric": { type: "boolean", default: false },
     "no-skills": { type: "boolean", default: false },
     "no-web": { type: "boolean", default: false },
+    "no-subagents": { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
     "min-pass-rate": { type: "string" },
   },
@@ -67,17 +69,18 @@ const model = args.model ?? process.env.MODEL_MAIN ?? "(sdk default)";
 const fetcher = args["no-web"] ? undefined : new WebFetcher();
 const web = fetcher && new WebTools({ fetcher, search: process.env.BRAVE_API_KEY ? new BraveSearch(process.env.BRAVE_API_KEY) : undefined });
 if (web && !process.env.BRAVE_API_KEY) console.warn("BRAVE_API_KEY is not set: the agent can read pages but not search.");
+const subagents = args["no-subagents"] ? undefined : { ...(process.env.MODEL_FAST ? { fastModel: process.env.MODEL_FAST } : {}) };
 const skills = args["no-skills"] ? undefined : loadSkills(path.resolve(EVALS_DIR, "../skills"));
 for (const w of skills?.warnings ?? []) console.warn(`skills: ${w}`);
 // Scripts in the skills call soffice, pdftoppm and Python libraries: run evals where those exist (the sandbox image, CI).
-console.log(`Running ${jobs.length} job(s) from ${tasks.length} task(s) with ${model}, ${skills ? `skills: ${skills.skills.map((s) => s.name).join(", ")}` : "no skills"}…\n`);
+console.log(`Running ${jobs.length} job(s) from ${tasks.length} task(s) with ${model}, ${skills ? `skills: ${skills.skills.map((s) => s.name).join(", ")}` : "no skills"}, ${subagents ? "subagents" : "no subagents"}…\n`);
 const results: TaskResult[] = [];
 let next = 0;
 async function worker() {
   while (next < jobs.length) {
     const { task, repeat: r } = jobs[next++]!;
     const res = await runTask(task, {
-      runDir, repeat: repeat > 1 ? r : 1, model: args.model, rubric: !args["no-rubric"], keep: args.keep, skills, web,
+      runDir, repeat: repeat > 1 ? r : 1, model: args.model, rubric: !args["no-rubric"], keep: args.keep, skills, web, subagents,
     });
     results.push(res);
     const mark = res.pass ? "✓" : res.status === "ok" ? "✗" : `✗ ${res.status}`;
@@ -89,7 +92,7 @@ results.sort((a, b) => a.id.localeCompare(b.id) || a.repeat - b.repeat);
 
 console.log(`\n${printSummary(results)}`);
 
-const file: RunFile = { startedAt: new Date().toISOString(), gitSha: gitSha(), model, skills: skills ? skills.skills.map((s) => s.name) : [], web: web ? [...web.available()] : [], results };
+const file: RunFile = { startedAt: new Date().toISOString(), gitSha: gitSha(), model, skills: skills ? skills.skills.map((s) => s.name) : [], web: web ? [...web.available()] : [], subagents: !!subagents, results };
 await fetcher?.close();
 await mkdir(path.join(EVALS_DIR, "results"), { recursive: true });
 const out = path.join(EVALS_DIR, "results", `${stamp}.json`);

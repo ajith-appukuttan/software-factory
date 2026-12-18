@@ -9,6 +9,8 @@ export function ApprovalCard(props: {
   target: string;
   detail: string;
   decision?: { allow: boolean; by: "user" | "timeout" | "stopped" };
+  /** Which subagent asked ("Worker: Clean the data"), when it wasn't the main agent. */
+  by?: string;
   /** For a browser step: the page as the agent sees it (JPEG, base64). */
   image?: string;
   onDecide: (allow: boolean) => Promise<void>;
@@ -42,6 +44,7 @@ export function ApprovalCard(props: {
   const long = props.detail.length > 180;
   return (
     <div className="needs-you" role="group" aria-label="The agent is asking for your approval" data-testid="approval-card">
+      {props.by && <p className="mb-1 text-sm text-muted" data-testid="approval-by">Asked by {props.by}</p>}
       <p className="text-base font-semibold leading-snug">{props.action}</p>
       {props.target && <p className="mt-1 break-words font-medium text-ink-soft">{props.target}</p>}
       {props.image && (
@@ -57,7 +60,7 @@ export function ApprovalCard(props: {
           )}
         </div>
       )}
-      <p className="mt-3 text-sm text-muted">The agent will only do this if you allow it. Only this one action is affected.</p>
+      <p className="mt-3 text-sm text-muted">{props.by ? "The helper" : "The agent"} will only do this if you allow it. Only this one action is affected.</p>
       <div className="mt-3 flex items-center gap-3">
         <button type="button" disabled={busy !== null} onClick={() => void decide(true)} className="rounded-md bg-ink px-4 py-2 text-sm font-medium text-panel disabled:opacity-40">
           {busy === true ? "Allowing…" : "Allow"}

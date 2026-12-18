@@ -104,14 +104,15 @@ export class SqliteFileIndex implements FileIndex {
 export class SqliteAuditLog implements AuditLog {
   constructor(private readonly db: Db) {}
   async record(e: Omit<AuditEntry, "at" | "input"> & { input: unknown }) {
-    this.db.prepare("INSERT INTO audit_log (session_id, tool, input, tier, rule, decision, decided_by, approval_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(e.sessionId, e.tool, JSON.stringify(redact(e.input)), e.tier, e.rule, e.decision, e.decidedBy, e.approvalId ?? null, new Date().toISOString());
+    this.db.prepare("INSERT INTO audit_log (session_id, tool, input, tier, rule, decision, decided_by, approval_id, agent, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(e.sessionId, e.tool, JSON.stringify(redact(e.input)), e.tier, e.rule, e.decision, e.decidedBy, e.approvalId ?? null, e.agent ?? null, new Date().toISOString());
   }
   async forSession(sessionId: string): Promise<AuditEntry[]> {
     return (this.db.prepare("SELECT * FROM audit_log WHERE session_id = ? ORDER BY id").all(sessionId) as Row[]).map((r) => ({
       at: r.at as string, sessionId: r.session_id as string, tool: r.tool as string, input: r.input ? JSON.parse(r.input as string) : null,
       tier: r.tier as AuditEntry["tier"], rule: r.rule as string, decision: r.decision as AuditEntry["decision"],
       decidedBy: r.decided_by as AuditEntry["decidedBy"], ...(r.approval_id ? { approvalId: r.approval_id as string } : {}),
+      ...(r.agent ? { agent: r.agent as string } : {}),
     }));
   }
 }

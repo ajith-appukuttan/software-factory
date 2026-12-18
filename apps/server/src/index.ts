@@ -52,6 +52,11 @@ const sessions = new SessionService({
   hostTools: override.hostTools ?? webTools,
   connectors: { connections, gateway },
   browser: stack.browser,
+  subagents: {
+    enabled: process.env.SUBAGENTS !== "off",
+    ...(process.env.MODEL_FAST ? { fastModel: process.env.MODEL_FAST } : {}),
+    ...(Number(process.env.SUBAGENT_TOKEN_BUDGET) > 0 ? { tokenBudget: Math.floor(Number(process.env.SUBAGENT_TOKEN_BUDGET)) } : {}),
+  },
   model: process.env.MODEL_MAIN || undefined,
   titler: apiKey
     ? modelTitler({ apiKey, model: process.env.MODEL_FAST || "claude-haiku-5-5", baseUrl: process.env.RELAY_UPSTREAM || undefined })

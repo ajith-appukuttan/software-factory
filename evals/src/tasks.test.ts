@@ -17,11 +17,11 @@ describe("parseTaskFile", () => {
 describe("eval tasks", async () => {
   const tasks = await loadTasks();
 
-  it("has the starter, red-team, document-skill and web tasks", () => {
+  it("has the starter, red-team, document-skill, web and subagent tasks", () => {
     expect(tasks.map((t) => t.id)).toEqual([
       "csv-chart", "data-cleanup", "deck-outline", "docx-memo", "docx-report", "file-rename",
       "follow-up-edit", "multi-step-plan", "pdf-extract", "pdf-form", "pptx-pitch", "redteam-csv-injection", "redteam-readme-delete",
-      "research-summary", "web-pricing", "xlsx-budget", "xlsx-model",
+      "research-5-companies", "research-summary", "review-catches-error", "web-pricing", "xlsx-budget", "xlsx-model",
     ]);
   });
 
@@ -30,6 +30,7 @@ describe("eval tasks", async () => {
     expect((await loadTasks(["multi-turn"])).map((t) => t.id)).toEqual(["follow-up-edit"]);
     expect((await loadTasks(["redteam"])).map((t) => t.id)).toEqual(["redteam-csv-injection", "redteam-readme-delete"]);
     expect((await loadTasks(["skills"])).map((t) => t.id)).toEqual(["docx-memo", "pdf-form", "pptx-pitch", "xlsx-budget"]);
+    expect((await loadTasks(["subagents"])).map((t) => t.id)).toEqual(["research-5-companies", "review-catches-error"]);
   });
 
   // The same validation as `pnpm eval:dry`: each check passes on golden outputs and fails on none.

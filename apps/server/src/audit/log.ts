@@ -11,6 +11,8 @@ export interface AuditEntry {
   decision: "allow" | "deny";
   decidedBy: "policy" | "user" | "timeout" | "stopped";
   approvalId?: string;
+  /** The subagent that made the call, if it wasn't the main agent. */
+  agent?: string;
 }
 
 /** Every permission decision, kept for review. */

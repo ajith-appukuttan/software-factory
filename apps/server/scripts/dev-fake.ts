@@ -10,7 +10,8 @@
  * read from a local demo site, answered with sources. Ask about the offsite ("Where is the team offsite?")
  * for a third: it asks you to connect a fake notes app (a real OAuth sign-in), then searches and reads it.
  * Ask to "Reorder printer paper from the supplier portal" for a fourth: the browser. You sign in yourself
- * in the live view, then it asks before placing the order.
+ * in the live view, then it asks before placing the order. Ask to "Research our three competitors' prices"
+ * for a fifth: subagents. Three researchers search and read at the same time, then a reviewer checks the table.
  *
  * Uses the process sandbox, so its commands really run (they're harmless: write and count a file).
  */
@@ -105,6 +106,56 @@ function notesScript(body: Record<string, unknown>): FakeReply {
   };
 }
 
+/**
+ * A fifth job, "Research our three competitors' prices": three researchers at once (each searches and reads
+ * the demo page), then the agent writes a comparison and has a reviewer check it before answering.
+ */
+const COMPETITORS = ["Acme", "Globex", "Initech"];
+const PRICES: Record<string, [number, number]> = { Acme: [12, 24], Globex: [15, 29], Initech: [9, 19] };
+let comparisonPath = "outputs/competitor-prices.md";
+function competitorsScript(body: Record<string, unknown>): FakeReply {
+  const ws = workspaceOf(body);
+  comparisonPath = `${ws}/outputs/competitor-prices.md`;
+  switch (step(body)) {
+    case 0:
+      return {
+        toolUses: COMPETITORS.map((c) => ({
+          name: "Agent",
+          input: { subagent_type: "researcher", description: `${c} pricing`, prompt: `Find ${c}'s current list prices for its team and business plans, per user per month. Reply with the prices and the page you read.` },
+        })),
+      };
+    case 3: {
+      const rows = COMPETITORS.map((c) => `| ${c} | $${PRICES[c]![0]} | $${PRICES[c]![1]} |`).join("\n");
+      return { toolUse: { name: "Write", input: { file_path: comparisonPath, content: `# Competitor prices\n\nPer user per month, billed yearly.\n\n| Company | Team | Business |\n|---|---|---|\n${rows}\n` } } };
+    }
+    case 4:
+      return { toolUse: { name: "Agent", input: { subagent_type: "reviewer", description: "Check the price table", prompt: `Check ${comparisonPath} against the researchers' figures: Acme 12/24, Globex 15/29, Initech 9/19.` } } };
+    default:
+      return {
+        text: "Initech is the cheapest and Globex the most expensive:\n\n| Company | Team | Business |\n|---|---|---|\n" +
+          COMPETITORS.map((c) => `| ${c} | $${PRICES[c]![0]} | $${PRICES[c]![1]} |`).join("\n") +
+          "\n\nPrices are per user per month, billed yearly. A reviewer checked the table against the sources. It's saved as `outputs/competitor-prices.md`.",
+      };
+  }
+}
+
+function researcherScript(body: Record<string, unknown>): FakeReply {
+  const who = COMPETITORS.find((c) => firstUserText(body).includes(c)) ?? "Acme";
+  const [team, business] = PRICES[who]!;
+  switch (step(body)) {
+    case 0:
+      return { toolUse: { name: "mcp__sf__web_search", input: { query: `${who} pricing per user` } } };
+    case 1:
+      return { toolUse: { name: "mcp__sf__web_fetch", input: { url: demoUrl("/pricing") } } };
+    default:
+      return { text: `**${who}**: Team $${team}, Business $${business} per user per month, billed yearly.\n\nSource: [${who} pricing](${demoUrl("/pricing")})` };
+  }
+}
+
+function reviewerScript(body: Record<string, unknown>): FakeReply {
+  return step(body) === 0 ? { toolUse: { name: "Read", input: { file_path: comparisonPath } } } : { text: "No problems found." };
+}
+
 function script(body: Record<string, unknown>): FakeReply {
   // The server asks for a short title for each new task.
   if (JSON.stringify(body.system ?? "").includes("You name tasks")) {
@@ -112,6 +163,11 @@ function script(body: Record<string, unknown>): FakeReply {
     return { text: /meeting notes/i.test(task) ? "Project Atlas weekly update" : task.slice(0, 40) };
   }
   const msgs = JSON.stringify(body.messages ?? []);
+  // Subagents: their first message is the brief, so they're told apart by their instructions.
+  const system = JSON.stringify(body.system ?? "");
+  if (system.includes("You research one question")) return researcherScript(body);
+  if (system.includes("You review a deliverable")) return reviewerScript(body);
+  if (/\bcompetitors\b/i.test(firstUserText(body))) return competitorsScript(body);
   if (/\b(cost|costs|price|pricing)\b/i.test(firstUserText(body))) return webScript(body);
   if (/\boffsite\b/i.test(firstUserText(body))) return notesScript(body);
   if (/\breorder\b/i.test(firstUserText(body))) return portalScript(body);

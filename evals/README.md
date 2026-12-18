@@ -15,7 +15,8 @@ pnpm --filter @sf/evals eval:compare results/a.json results/b.json
 
 Other options: `--concurrency N` (default 2), `--model <id>`, `--no-rubric`, `--keep` (keep passing
 workspaces), `--min-pass-rate 0.8` (exit non-zero below it), `--no-skills` (run without `skills/`, to
-measure what the skills add: compare the two result files with `pnpm eval:compare`).
+measure what the skills add: compare the two result files with `pnpm eval:compare`), `--no-subagents` (the
+main agent alone; researchers and workers use `MODEL_FAST` when it's set).
 
 The document tasks (`--filter skills`: `docx-memo`, `xlsx-budget`, `pptx-pitch`, `pdf-form`) need what
 the skills' scripts use: LibreOffice, poppler and `pip install -r skills/requirements.txt`. Their golden
@@ -41,6 +42,8 @@ cost, time). Workspaces of failed tasks are kept under `tmp/evals/<timestamp>/` 
 | `pdf-extract` | Table out of a PDF | 7 rows, no total row; plain numbers; sums to the invoice |
 | `multi-step-plan` | Plan with constraints | ≥ 8 tasks; valid dates in window; listed owners; ordering rules |
 | `follow-up-edit` | Two-turn edit | FAQ gains parking; Overview and Details unchanged between turns |
+| `research-5-companies` | Parallel research (subagents) | Year and city right for all five; ≥ 3 sites cited; ≥ 3 researchers. Compare time with `--no-subagents`: the bar is under half |
+| `review-catches-error` | Independent review (subagents) | Seeded wrong total fixed; other totals and wording unchanged; a reviewer was used |
 
 ## Adding a task
 

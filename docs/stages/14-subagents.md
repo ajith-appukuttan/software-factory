@@ -105,15 +105,69 @@ In `toEvents`, SDK messages from a subagent include the parent tool-use id. Emit
 
 ## Done when
 
-- [ ] Parallel research finishes in under half the sequential time.
-- [ ] The reviewer catches the seeded error in its eval.
-- [ ] Subagent work shows nested and folded in the UI.
+- [ ] Parallel research finishes in under half the sequential time. (Eval ready; needs a live run.)
+- [ ] The reviewer catches the seeded error in its eval. (Eval ready; needs a live run.)
+- [x] Subagent work shows nested and folded in the UI.
 
 ## Risks
 
 - **Cost growth:** fast model for researchers and workers; budgets per subagent.
 - **Duplicate work:** the main agent must give each subagent a distinct brief; check in evals.
 - **File clashes** when workers write the same file: tell each worker its own output path.
+
+## As built
+
+- **SDK subagents** (`agents` option, the `Agent` tool), defined in `packages/agent/src/subagents.ts`:
+  - **researcher** (web search and fetch, read and write notes): only offered when web tools are on.
+  - **worker** (files and shell, the same skills as the main agent).
+  - **reviewer** (read, search, shell to recompute, web fetch): it has no Write or Edit.
+
+  No subagent has the Agent tool, send_file, the browser, AskUserQuestion or the person's apps. Researchers
+  and workers use `MODEL_FAST` when it's set; the reviewer uses the main model. Turn limits: 40 (researcher,
+  reviewer) and 60 (worker). `SUBAGENTS=off` turns them off.
+- **Foreground only.** This SDK runs subagents in the background by default, and the main agent then
+  finished before their reports came back. `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` makes every subagent
+  (and shell command) finish inside its turn. Several Agent calls in one turn still run at the same time.
+- **Five at once:** `CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY` didn't limit subagents. Instead, a `PreToolUse`
+  hook on the Agent tool waits for a free slot (`SubagentSlots`). The slot is freed by `PostToolUse` or
+  `PostToolUseFailure`, by the call's result, or when the run ends. The permission check couldn't do this:
+  the SDK doesn't call it for the Agent tool.
+- **Budget per subagent** (default 200,000 tokens, `SUBAGENT_TOKEN_BUDGET`). It's enforced by counting the
+  usage on each model response the subagent gets (each response counted once, at its final usage), and
+  calling the SDK's `stopTask` when it goes over. The SDK's own progress count is the current context size,
+  not tokens spent, so it couldn't be used. The plan's relay sub-budgets aren't needed. The card then says
+  why it stopped, and the main agent carries on with what it has.
+- **Events:**
+  - Subagent steps are `tool_call`/`tool_result` with `parentId` (the Agent call).
+  - `subagent_start` comes from the SDK's `task_started`. It can come well after the call when the
+    subagent waited for a slot.
+  - `subagent_done {status, summary, reason}` comes from `task_notification`.
+  - A subagent's own text isn't shown; its report arrives as the Agent call's result.
+  - Subagent steps don't change the main plan.
+- **Approvals** go through the same policy. The SDK gives the subagent's id with each permission check, and
+  the card says "Asked by Worker: Clean the data". The audit log records it too (`agent` column, migration 003).
+- **UI:** `SubagentGroup`.
+  - Helpers started together, or while others still run, form one group, with a heading such as
+    "7 researchers: 5 running, 2 waiting".
+  - Cards sit side by side on wide screens and are folded to kind, task and progress.
+  - Opening a card shows its brief, its steps and its report.
+  - Pages researchers read count as the answer's sources.
+- **Tests:**
+  - Unit: event mapping from recorded runs; the queue (8 requested → 5 run, 3 wait, in order); budget
+    stopping; tool lists (no reviewer writes, no nesting).
+  - Server: approvals name the subagent.
+  - End to end with the real runner and SDK: seven researchers in one turn peak at exactly five, a worker's
+    risky step asks and names it, the reviewer is offered no write tools, and a runaway subagent is
+    stopped at its budget while the run finishes.
+  - Browser test: the dev:fake competitors job (`pnpm --filter @sf/server dev:fake`, then "Research our three
+    competitors' prices").
+- **Evals:**
+  - `research-5-companies`: compare `ms` with a `--no-subagents` run.
+  - `review-catches-error`: a seeded wrong total in a colleague's draft.
+
+  Not run here (they need a key and the web).
+- **Cost shown in the side panel** comes from the SDK's result, which may not include subagents' spend. The
+  relay's per-sandbox usage (Stage 03) counts everything.
 
 ## Next
 

@@ -41,6 +41,8 @@ export interface SessionServiceOptions {
   hostTools?: HostTools;
   /** Offer the browser tool (Stage 13): its egress proxy is running. */
   browser?: boolean;
+  /** Subagents (Stage 14), passed to every run. Unset: the runner turns them on, with the main model and the default budget. */
+  subagents?: RunConfig["subagents"];
   /** The person's connected apps (Stage 12). Without them the agent has no app tools. */
   connectors?: { connections: Connections; gateway: McpGateway };
   /** Names a task from its first message. Without one, the message itself (shortened) is the title. */
@@ -441,7 +443,7 @@ export class SessionService {
 
   /** What a new run may use: host tools, the person's connected apps (with their tools), apps it may suggest. */
   private async runConfig(userId: string, live: Live): Promise<RunConfig> {
-    const config: RunConfig = { model: this.o.model, ...(this.o.hostTools ? { hostTools: [...this.o.hostTools.available()] } : {}), ...(this.o.browser ? { browser: true } : {}) };
+    const config: RunConfig = { model: this.o.model, ...(this.o.hostTools ? { hostTools: [...this.o.hostTools.available()] } : {}), ...(this.o.browser ? { browser: true } : {}), ...(this.o.subagents ? { subagents: this.o.subagents } : {}) };
     live.readOnly = new Map();
     const c = this.o.connectors;
     if (!c) return config;
@@ -529,7 +531,7 @@ export class SessionService {
             await this.setStatus(id, "waiting");
             break;
           case "permission_request":
-            void this.decide(id, live, m.reqId, m.tool, m.input);
+            void this.decide(id, live, m.reqId, m.tool, m.input, m.agent?.slice(0, 120));
             break;
           case "file_ready":
             await this.deliver(id, live, m.path, m.note);
@@ -569,10 +571,10 @@ export class SessionService {
     }
   }
 
-  private async decide(id: string, live: Live, reqId: string, tool: string, input: Record<string, unknown>) {
+  private async decide(id: string, live: Live, reqId: string, tool: string, input: Record<string, unknown>, agent?: string) {
     let d: Decision;
     try {
-      d = tool === "AskUserQuestion" ? await this.askUser(id, live, reqId, input) : await this.applyPolicy(id, live, reqId, tool, input);
+      d = tool === "AskUserQuestion" ? await this.askUser(id, live, reqId, input) : await this.applyPolicy(id, live, reqId, tool, input, agent);
     } catch (err) {
       d = { allow: false, message: `Permission check failed: ${err instanceof Error ? err.message : err}` };
     }
@@ -588,10 +590,10 @@ export class SessionService {
     }
   }
 
-  private async applyPolicy(id: string, live: Live, reqId: string, tool: string, input: Record<string, unknown>): Promise<Decision> {
+  private async applyPolicy(id: string, live: Live, reqId: string, tool: string, input: Record<string, unknown>, agent?: string): Promise<Decision> {
     const r = this.policy.evaluate({ tool, input, workspace: live.sandbox.workspacePath, readOnly: live.readOnly?.get(tool) });
     const audit = (decision: "allow" | "deny", decidedBy: "policy" | DecidedBy, approvalId?: string) =>
-      this.o.audit?.record({ sessionId: id, tool, input, tier: r.tier, rule: r.rule, decision, decidedBy, approvalId });
+      this.o.audit?.record({ sessionId: id, tool, input, tier: r.tier, rule: r.rule, decision, decidedBy, approvalId, ...(agent ? { agent } : {}) });
 
     if (r.tier === "auto") {
       await audit("allow", "policy");
@@ -615,7 +617,7 @@ export class SessionService {
       }, this.o.approvalTimeoutMs ?? 30 * 60_000);
       timer.unref?.();
     });
-    await this.o.bus.publish(id, { type: "approval_request", id: approvalId, action: r.action, target: r.target, detail: r.detail });
+    await this.o.bus.publish(id, { type: "approval_request", id: approvalId, action: r.action, target: r.target, detail: r.detail, ...(agent ? { by: agent } : {}) });
     await this.setStatus(id, "waiting");
 
     const { d, by } = await decided;

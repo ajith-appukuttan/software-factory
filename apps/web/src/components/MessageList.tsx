@@ -8,6 +8,7 @@ import { FileCard } from "./FileCard";
 import { ApprovalCard } from "./ApprovalCard";
 import { Markdown } from "./Markdown";
 import { QuestionCard } from "./QuestionCard";
+import { SubagentGroup } from "./SubagentGroup";
 import { ToolLog } from "./ToolLog";
 
 /**
@@ -127,12 +128,14 @@ function ItemView(props: {
       );
     case "tools":
       return <ToolLog calls={item.calls} live={live} />;
+    case "subagents":
+      return <SubagentGroup agents={item.agents} />;
     case "question":
       return <QuestionCard questions={item.questions} answers={item.answers} closed={item.closed} onAnswer={(a) => onAnswer(item.id, a)} />;
     case "approval":
       return (
         <ApprovalCard
-          action={item.action} target={item.target} detail={item.detail} decision={item.decision} onDecide={(allow) => onDecide(item.id, allow)}
+          action={item.action} target={item.target} detail={item.detail} by={item.by} decision={item.decision} onDecide={(allow) => onDecide(item.id, allow)}
           // A browser step: show the page it's about to act on.
           image={!item.decision && props.frame && props.frame.url === item.detail ? props.frame.jpeg : undefined}
         />

@@ -1,5 +1,6 @@
-export { runAgent, AGENT_TOOLS, type RunAgentOptions, type CanUseTool } from "./runtime";
-export { toEvents, summarise, SUMMARY_MAX } from "./toEvents";
+export { runAgent, subagentOf, AGENT_TOOLS, type RunAgentOptions, type CanUseTool } from "./runtime";
+export { subagentDefinitions, subagentPrompt, subagentLabel, SubagentSlots, AGENT_TOOL, MAX_RUNNING, DEFAULT_TOKEN_BUDGET } from "./subagents";
+export { toEvents, newEventContext, summarise, SUMMARY_MAX, type EventContext } from "./toEvents";
 export { TaskTracker } from "./tasks";
 export { buildSystemPrompt } from "./systemPrompt";
 export { ensureWorkspace, isInside, WORKSPACE_DIRS } from "./workspace";

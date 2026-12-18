@@ -223,3 +223,38 @@ test("the browser: the person signs in during a hand-off, then approves the orde
   expect(events).not.toContain("hunter2");
   expect(events).not.toContain("dana@acme.example");
 });
+
+test("subagents: three researchers at once, then a reviewer, folded into cards", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Message").fill("Research our three competitors' prices");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/s\/s_/);
+
+  // Three researchers start together and show as one group.
+  const group = page.getByTestId("subagent-group").first();
+  await expect(group.getByTestId("subagent-card")).toHaveCount(3);
+  await expect(group.getByTestId("subagent-heading")).toContainText(/3 researchers: 3 running/);
+  await expect(group).toContainText("Researcher: Acme pricing");
+  await snap(page, "11-subagents-running");
+
+  // When they're done: the reviewer gets its own card, and the answer comes.
+  await expect(group.getByTestId("subagent-heading")).toHaveText("3 researchers finished");
+  await expect(page.getByText("Initech is the cheapest")).toBeVisible({ timeout: 30_000 });
+  const reviewer = page.getByTestId("subagent-group").nth(1).getByTestId("subagent-card");
+  await expect(reviewer).toContainText("Reviewer: Check the price table");
+  await expect(reviewer).toHaveAttribute("data-status", "completed");
+
+  // Folded by default; open one to see its brief, its steps and its report.
+  const acme = group.getByTestId("subagent-card").filter({ hasText: "Acme pricing" });
+  await expect(acme).toContainText("Done, 2 steps");
+  await expect(acme.getByTestId("subagent-details")).toHaveCount(0);
+  await acme.getByRole("button", { name: /Researcher: Acme pricing/ }).click();
+  const details = acme.getByTestId("subagent-details");
+  await expect(details).toContainText("Find Acme's current list prices");
+  await expect(details.getByTestId("tool-log")).toContainText("Searched the web for Acme pricing per user");
+  await expect(details.getByTestId("subagent-report")).toContainText("Team $12, Business $24");
+  await snap(page, "12-subagent-open");
+
+  // The page the researchers read is listed as a source of the answer.
+  await expect(page.getByRole("region", { name: "Sources" })).toContainText("acme.demo.test");
+});

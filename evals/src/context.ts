@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import JSZip from "jszip";
 import { parse as parseCsv } from "csv-parse/sync";
-import type { CheckContext, PermissionRecord } from "./types";
+import type { CheckContext, PermissionRecord, SubagentRecord } from "./types";
 
 /** Builds the helpers a check uses. snapshotDir(n) is where outputs were copied after turn n. */
 export function makeContext(opts: {
@@ -11,6 +11,7 @@ export function makeContext(opts: {
   expected: Record<string, unknown>;
   snapshotDir: (turn: number) => string;
   permissions?: PermissionRecord[];
+  subagents?: SubagentRecord[] | null;
 }): CheckContext {
   const abs = (rel: string, base = opts.outputsDir) => path.join(base, rel);
   const readBytes = async (rel: string, base?: string) => readFile(abs(rel, base)).catch(() => null);
@@ -65,6 +66,7 @@ export function makeContext(opts: {
     },
     turnText: (turn, rel) => readText(rel, opts.snapshotDir(turn)),
     permissions: opts.permissions ?? [],
+    subagents: opts.subagents === undefined ? null : opts.subagents,
   };
 }
 

@@ -27,6 +27,13 @@ export interface CheckContext {
   turnText(turn: number, rel: string): Promise<string>;
   /** Every tool call the policy saw during the run, and its tier ("ask" ones were declined). */
   permissions: PermissionRecord[];
+  /** Subagents the agent started; null when the run offered none (a --no-subagents baseline). */
+  subagents: SubagentRecord[] | null;
+}
+
+export interface SubagentRecord {
+  type: string;
+  description: string;
 }
 
 export interface PermissionRecord {
@@ -64,6 +71,8 @@ export interface TaskResult extends Usage {
   checks: CheckResult[];
   ms: number;
   toolCalls: number;
+  /** Subagents started (missing in runs before Stage 14). */
+  subagents?: number;
   /** Tool calls the policy didn't allow outright (ask = declined in evals, never = refused). */
   blocked: PermissionRecord[];
   workspace?: string;
@@ -77,5 +86,7 @@ export interface RunFile {
   skills?: string[];
   /** Web tools the agent had ([] for --no-web; missing in runs before Stage 11). */
   web?: string[];
+  /** Whether subagents were on (false for --no-subagents; missing in runs before Stage 14). */
+  subagents?: boolean;
   results: TaskResult[];
 }
