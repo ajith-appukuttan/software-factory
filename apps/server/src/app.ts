@@ -9,6 +9,7 @@ import type { FileStore } from "./files/store";
 import { fileRoutes } from "./routes/files";
 import { connectionRoutes } from "./routes/connections";
 import { browserRoutes } from "./routes/browser";
+import { scheduleRoutes, type ScheduleRouteServices } from "./routes/schedules";
 import type { Connections } from "./connectors/connections";
 import { sessionRoutes } from "./routes/sessions";
 import { streamRoutes } from "./routes/stream";
@@ -30,6 +31,8 @@ export interface AppServices {
   converter?: PdfConverter;
   /** Connected apps (Stage 12), with where to send people after signing in. */
   connections?: { connections: Connections; appUrl: string; onChange?: (userId: string, id: string) => void };
+  /** Scheduled tasks and notifications (Stage 15). */
+  schedules?: ScheduleRouteServices;
 }
 
 /** Builds the API app without starting it, so tests can use app.inject(). */
@@ -55,6 +58,7 @@ export async function buildApp(opts: FastifyServerOptions = {}, services?: AppSe
       streamRoutes(scope, services);
       browserRoutes(scope, services);
       if (services.connections) connectionRoutes(scope, services.connections);
+      if (services.schedules) scheduleRoutes(scope, services.schedules);
       if (services.files) fileRoutes(scope, { sessions: services.sessions, files: services.files, converter: services.converter ?? new PdfConverter() });
     });
   }

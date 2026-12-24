@@ -29,6 +29,12 @@ export const RunConfig = z.object({
   browser: z.boolean().optional(),
   /** Subagents (Stage 14): on unless false. fastModel runs researchers and workers; tokenBudget caps each one. */
   subagents: z.object({ enabled: z.boolean(), fastModel: z.string().optional(), tokenBudget: z.number().int().positive().optional() }).optional(),
+  /** Stage 15: a schedule started this run; nobody is watching, so there are no questions. */
+  unattended: z.boolean().optional(),
+  /** Stage 15: offer schedule_create (interactive runs only). */
+  scheduling: z.boolean().optional(),
+  /** The person's time zone (IANA), so "9am" and "tomorrow" mean their 9am and tomorrow. */
+  timezone: z.string().max(64).optional(),
 });
 
 /** What the person does in the browser's live view while they're in control. */

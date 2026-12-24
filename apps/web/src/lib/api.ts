@@ -1,7 +1,8 @@
 import {
-  HealthRes, ListConnectionsRes, ListEventsRes, ListFilesRes, ListSessionsRes, SessionDetail, SessionSummary, UploadRes,
-  type AnswerReq, type FileInfo, type SendMessageReq, type TakeoverInput,
+  HealthRes, ListConnectionsRes, ListEventsRes, ListFilesRes, ListSessionsRes, Schedule, ScheduleNotify, SessionDetail, SessionSummary, UploadRes,
+  type AnswerReq, type FileInfo, type ScheduleInput, type SchedulePatch, type SendMessageReq, type TakeoverInput,
 } from "@sf/shared";
+import { z as zod } from "zod";
 import type { z } from "zod";
 
 const BASE = import.meta.env.VITE_API_URL ?? "/api";
@@ -30,6 +31,11 @@ async function callVoid(method: string, path: string, body?: unknown): Promise<v
   await call(null, method, path, body);
 }
 
+/** This browser's time zone, e.g. America/New_York. */
+export const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+const ScheduleList = zod.object({ items: zod.array(Schedule), channels: ScheduleNotify });
+
 export const api = {
   health: () => call(HealthRes, "GET", "/health"),
   listSessions: () => call(ListSessionsRes, "GET", "/sessions"),
@@ -38,7 +44,8 @@ export const api = {
   renameSession: (id: string, title: string) => call(SessionSummary, "PATCH", `/sessions/${id}`, { title }),
   deleteSession: (id: string) => callVoid("DELETE", `/sessions/${id}`),
   events: (id: string, after = 0) => call(ListEventsRes, "GET", `/sessions/${id}/events?after=${after}`),
-  send: (id: string, body: SendMessageReq) => callVoid("POST", `/sessions/${id}/messages`, body),
+  // The time zone goes with every message, so "tomorrow at 9" means the person's 9am.
+  send: (id: string, body: SendMessageReq) => callVoid("POST", `/sessions/${id}/messages`, { tz: browserTimeZone(), ...body }),
   stop: (id: string) => callVoid("POST", `/sessions/${id}/stop`),
   approve: (id: string, approvalId: string, allow: boolean) => callVoid("POST", `/sessions/${id}/approvals/${approvalId}`, { allow }),
   answer: (id: string, questionId: string, body: AnswerReq) => callVoid("POST", `/sessions/${id}/answers/${questionId}`, body),
@@ -46,6 +53,14 @@ export const api = {
   browserInput: (id: string, input: TakeoverInput) => callVoid("POST", `/sessions/${id}/browser/input`, input),
   browserDone: (id: string) => callVoid("POST", `/sessions/${id}/browser/done`),
   disconnect: (id: string) => callVoid("DELETE", `/connections/${id}`),
+  listSchedules: () => call(ScheduleList, "GET", "/schedules"),
+  createSchedule: (body: ScheduleInput) => call(Schedule, "POST", "/schedules", body),
+  updateSchedule: (id: string, body: SchedulePatch) => call(Schedule, "PATCH", `/schedules/${id}`, body),
+  deleteSchedule: (id: string) => callVoid("DELETE", `/schedules/${id}`),
+  runSchedule: (id: string) => call(zod.object({ sessionId: zod.string() }), "POST", `/schedules/${id}/run`),
+  pushKey: () => call(zod.object({ publicKey: zod.string() }), "GET", "/notifications/push-key"),
+  savePush: (sub: PushSubscriptionJSON) => callVoid("POST", "/notifications/push-subscriptions", sub),
+  removePush: (endpoint: string) => callVoid("DELETE", "/notifications/push-subscriptions", { endpoint }),
 };
 
 /** Where to send the browser to connect an app; it comes back to `returnTo` (a path in this app). */

@@ -8,7 +8,7 @@ import type { SessionService } from "../sessions/service";
 import type { SessionRecord } from "../sessions/store";
 import { parse } from "./validate";
 
-const summary = (s: SessionRecord): SessionSummary => ({ id: s.id, title: s.title, status: s.status, createdAt: s.createdAt, updatedAt: s.updatedAt });
+const summary = (s: SessionRecord): SessionSummary => ({ id: s.id, title: s.title, status: s.status, createdAt: s.createdAt, updatedAt: s.updatedAt, ...(s.scheduleId ? { scheduleId: s.scheduleId } : {}) });
 
 export function sessionRoutes(app: FastifyInstance, deps: { sessions: SessionService; bus: EventBus }) {
   const { sessions, bus } = deps;

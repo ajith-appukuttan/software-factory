@@ -1,4 +1,5 @@
 import path from "node:path";
+import { describeWhen } from "@sf/shared";
 
 /**
  * Permission policy. Every tool call gets one of three tiers:
@@ -124,7 +125,11 @@ export const defaultRules: Rule[] = [
   {
     tool: /^mcp__sf__schedule_create$/,
     tier: "ask",
-    describe: (i) => ({ action: "Create a scheduled task", target: str(i.cron) || str(i.runAt), detail: str(i.prompt) }),
+    describe: (i) => ({
+      action: `Create scheduled task "${str(i.name)}"`,
+      target: str(i.cron) ? describeWhen({ cron: str(i.cron) }, str(i.tz) || "UTC") : `Once at ${str(i.run_at)} (${str(i.tz) || "UTC"})`,
+      detail: str(i.prompt),
+    }),
   },
 
   // The person's apps (Stage 12): reading is fine; everything else falls through to "ask".

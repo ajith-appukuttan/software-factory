@@ -5,6 +5,7 @@ export interface SessionRecord extends SessionSummary {
   sdkSessionId: string | null;
 }
 
+
 /** Session metadata. */
 export interface SessionStore {
   insert(s: SessionRecord): Promise<void>;

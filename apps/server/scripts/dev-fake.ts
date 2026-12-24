@@ -12,6 +12,8 @@
  * Ask to "Reorder printer paper from the supplier portal" for a fourth: the browser. You sign in yourself
  * in the live view, then it asks before placing the order. Ask to "Research our three competitors' prices"
  * for a fifth: subagents. Three researchers search and read at the same time, then a reviewer checks the table.
+ * Ask "Every Monday at 9am, send me a summary of the week's support tickets" for a sixth: the agent schedules it
+ * (you approve), and each run (try Run now on the Schedules page) writes the summary unattended.
  *
  * Uses the process sandbox, so its commands really run (they're harmless: write and count a file).
  */
@@ -156,6 +158,47 @@ function reviewerScript(body: Record<string, unknown>): FakeReply {
   return step(body) === 0 ? { toolUse: { name: "Read", input: { file_path: comparisonPath } } } : { text: "No problems found." };
 }
 
+/** A sixth job, interactive: the agent turns "every Monday at 9am…" into a schedule (it asks first). */
+function schedulingScript(body: Record<string, unknown>): FakeReply {
+  const tz = /The person's time zone is ([A-Za-z_/+-]+);/.exec(JSON.stringify(body.system ?? ""))?.[1] ?? "UTC";
+  const msgs = JSON.stringify(body.messages ?? []);
+  if (step(body) === 0) {
+    return {
+      toolUse: {
+        name: "mcp__sf__schedule_create",
+        input: {
+          name: "Weekly support summary",
+          prompt: "Summarise the past week's support tickets from the shared support folder: how many came in, the three most common problems, and anything still open after 3 days. Save it as outputs/support-summary.md.",
+          cron: "0 9 * * 1",
+          tz,
+        },
+      },
+    };
+  }
+  const result = /Scheduled \\"Weekly support summary\\": ([^.]+)\./.exec(msgs)?.[1];
+  return result
+    ? { text: `Done: **Weekly support summary** runs ${result.replace(/^Every/, "every")}. You'll find it on the Schedules page, where you can change or pause it.` }
+    : { text: "I didn't create the schedule, since you declined. Tell me if you'd like a different time." };
+}
+
+/** Each scheduled run of it: nobody's watching, so it just does the work and summarises. */
+function scheduledRunScript(body: Record<string, unknown>): FakeReply {
+  const ws = workspaceOf(body);
+  switch (step(body)) {
+    case 0:
+      return {
+        toolUse: {
+          name: "Write",
+          input: { file_path: `${ws}/outputs/support-summary.md`, content: "# Support this week\n\n37 tickets came in (up 4 from last week).\n\n1. Password resets (11)\n2. Invoice questions (8)\n3. Slow exports (6)\n\nStill open after 3 days: 2 (both export issues).\n" },
+        },
+      };
+    case 1:
+      return { toolUse: { name: "mcp__sf__send_file", input: { path: `${ws}/outputs/support-summary.md` } } };
+    default:
+      return { text: "37 support tickets this week; password resets were the most common.\nTwo export issues are still open after 3 days.\n\nThe summary is in support-summary.md." };
+  }
+}
+
 function script(body: Record<string, unknown>): FakeReply {
   // The server asks for a short title for each new task.
   if (JSON.stringify(body.system ?? "").includes("You name tasks")) {
@@ -168,6 +211,7 @@ function script(body: Record<string, unknown>): FakeReply {
   if (system.includes("You research one question")) return researcherScript(body);
   if (system.includes("You review a deliverable")) return reviewerScript(body);
   if (/\bcompetitors\b/i.test(firstUserText(body))) return competitorsScript(body);
+  if (/support tickets/i.test(firstUserText(body))) return system.includes("started by a schedule") ? scheduledRunScript(body) : schedulingScript(body);
   if (/\b(cost|costs|price|pricing)\b/i.test(firstUserText(body))) return webScript(body);
   if (/\boffsite\b/i.test(firstUserText(body))) return notesScript(body);
   if (/\breorder\b/i.test(firstUserText(body))) return portalScript(body);

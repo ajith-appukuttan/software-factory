@@ -4,6 +4,7 @@ import { Sidebar } from "./components/Sidebar";
 import { Home } from "./pages/Home";
 import { Session } from "./pages/Session";
 import { Connections } from "./pages/settings/Connections";
+import { Schedules } from "./pages/Schedules";
 
 export default function App() {
   return (
@@ -42,6 +43,7 @@ function Shell() {
             <Route path="/" element={<Home />} />
             <Route path="/s/:id" element={<Session />} />
             <Route path="/settings/connections" element={<Connections />} />
+            <Route path="/schedules" element={<Schedules />} />
           </Routes>
         </div>
       </main>

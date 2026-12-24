@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
 import { Composer } from "../components/Composer";
 import { FilePreview } from "../components/FilePreview";
 import { MessageList } from "../components/MessageList";
 import { StatusBadge, statusLabel } from "../components/StatusBadge";
 import { TicketPanel } from "../components/TicketPanel";
 import { api, ApiError, uploadFiles } from "../lib/api";
+import { notifyIfHidden } from "../lib/notifications";
 import { useSessionStream } from "../state/store";
 import { currentStep, openApprovals, openQuestions } from "../state/view";
 
@@ -36,6 +37,16 @@ export function Session() {
   useEffect(() => {
     void qc.invalidateQueries({ queryKey: ["sessions"] });
   }, [status, view.title, qc]);
+
+  // A new approval or question while the tab is in the background: a notification (if allowed).
+  const asks = openApprovals(view).length + openQuestions(view).length;
+  const seenAsks = useRef<number | null>(null);
+  useEffect(() => {
+    if (seenAsks.current !== null && asks > seenAsks.current) {
+      void notifyIfHidden(`${title} needs you`, waitingOn === "approval" ? "The agent is waiting for your OK." : "The agent has a question.", `/s/${id}`);
+    }
+    if (conn === "open") seenAsks.current = asks;
+  }, [asks, conn, id, title, waitingOn]);
 
   if (detail.error instanceof ApiError && detail.error.status === 404) {
     return (
@@ -72,6 +83,11 @@ export function Session() {
           </div>
         </header>
 
+        {detail.data?.scheduleId && (
+          <div className="border-b border-rule bg-wash px-5 py-1.5 text-sm text-ink-soft md:px-8" data-testid="scheduled-banner">
+            A schedule started this task, so it ran without you. <Link to="/schedules" className="underline underline-offset-2 hover:text-ink">See scheduled tasks</Link>
+          </div>
+        )}
         {conn === "reconnecting" && <div className="bg-wash px-5 py-1.5 text-center text-sm text-ink-soft" role="status">Connection lost. Reconnecting…</div>}
 
         <div className={`min-h-0 flex-1 flex-col ${tab === "log" ? "flex" : "hidden md:flex"}`}>

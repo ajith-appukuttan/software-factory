@@ -51,6 +51,13 @@ export class SandboxManager {
     }
   }
 
+  private keep: (sessionId: string) => boolean = () => false;
+
+  /** Sandboxes this says to keep aren't stopped for being idle (a run waiting on the person's approval). */
+  keepWhile(fn: (sessionId: string) => boolean) {
+    this.keep = fn;
+  }
+
   touch(sessionId: string) {
     const r = this.running.get(sessionId);
     if (r) r.lastActive = Date.now();
@@ -74,7 +81,7 @@ export class SandboxManager {
 
   /** Stops sandboxes idle longer than idleMs. Returns the ids stopped. */
   async gc(now = Date.now()): Promise<string[]> {
-    const idle = [...this.running.entries()].filter(([, r]) => now - r.lastActive > (this.o.idleMs ?? 30 * 60_000)).map(([id]) => id);
+    const idle = [...this.running.entries()].filter(([id, r]) => now - r.lastActive > (this.o.idleMs ?? 30 * 60_000) && !this.keep(id)).map(([id]) => id);
     await Promise.all(idle.map((id) => this.stop(id)));
     if (idle.length) this.o.log?.(`stopped idle sandboxes: ${idle.join(", ")}`);
     return idle;

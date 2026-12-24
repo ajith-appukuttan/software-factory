@@ -10,6 +10,8 @@ export const SessionSummary = z.object({
   status: SessionStatus,
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** Set when a schedule started this session (it ran unattended). */
+  scheduleId: z.string().optional(),
 });
 export type SessionSummary = z.infer<typeof SessionSummary>;
 
@@ -32,6 +34,8 @@ export const SendMessageReq = z.object({
   text: z.string().trim().min(1).max(100_000),
   /** File ids from uploads (Stage 08). */
   attachments: z.array(z.string()).max(20).default([]),
+  /** The browser's time zone (IANA), so "tomorrow at 9" means the person's 9am. Checked by the server. */
+  tz: z.string().max(64).optional(),
 });
 export type SendMessageReq = z.infer<typeof SendMessageReq>;
 
@@ -89,3 +93,74 @@ export type ListConnectionsRes = z.infer<typeof ListConnectionsRes>;
 /** The sandbox browser's latest screen (Stage 13). Sent on the stream as { frame }, never stored. */
 export const BrowserFrame = z.object({ url: z.string(), title: z.string(), jpeg: z.string(), at: z.string() });
 export type BrowserFrame = z.infer<typeof BrowserFrame>;
+
+// ---- Scheduled tasks (Stage 15) -----------------------------------------------
+
+/** An IANA time zone this runtime knows, e.g. America/New_York. */
+export const TimeZone = z.string().min(1).max(64).refine((tz) => {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}, "Unknown time zone");
+
+export const ScheduleNotify = z.object({ email: z.boolean(), push: z.boolean() });
+export type ScheduleNotify = z.infer<typeof ScheduleNotify>;
+
+/** Repeating (a 5-field cron, in tz) or once (an ISO time). */
+export const ScheduleWhen = z.union([
+  z.object({ cron: z.string().trim().min(9).max(100) }).strict(),
+  z.object({ runAt: z.iso.datetime({ offset: true }) }).strict(),
+]);
+export type ScheduleWhen = z.infer<typeof ScheduleWhen>;
+
+export const ScheduleInput = z.object({
+  name: z.string().trim().min(1).max(80),
+  /** What each run is told. Runs start fresh, so it must make sense on its own. */
+  prompt: z.string().trim().min(1).max(4000),
+  when: ScheduleWhen,
+  tz: TimeZone,
+  notify: ScheduleNotify.default({ email: false, push: true }),
+  enabled: z.boolean().default(true),
+});
+export type ScheduleInput = z.infer<typeof ScheduleInput>;
+
+export const SchedulePatch = ScheduleInput.partial();
+export type SchedulePatch = z.infer<typeof SchedulePatch>;
+
+export const ScheduleRun = z.object({
+  at: z.string(),
+  outcome: z.enum(["started", "skipped", "failed"]),
+  sessionId: z.string().optional(),
+  reason: z.string().optional(),
+  /** The session's status now, for started runs. */
+  status: SessionStatus.optional(),
+});
+export type ScheduleRun = z.infer<typeof ScheduleRun>;
+
+export const Schedule = z.object({
+  id: z.string(),
+  name: z.string(),
+  prompt: z.string(),
+  when: ScheduleWhen,
+  tz: z.string(),
+  notify: ScheduleNotify,
+  enabled: z.boolean(),
+  /** When it fires next (ISO), or null: disabled, or a one-off that has run. */
+  nextRunAt: z.string().nullable(),
+  lastRunAt: z.string().nullable(),
+  /** The latest runs, newest first. */
+  runs: z.array(ScheduleRun),
+  createdBySessionId: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type Schedule = z.infer<typeof Schedule>;
+
+/** A browser's push subscription (the standard PushSubscription JSON). */
+export const PushSubscriptionInput = z.object({
+  endpoint: z.url().max(2000).refine((u) => u.startsWith("https://"), "Push endpoints are https"),
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+});
+export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInput>;

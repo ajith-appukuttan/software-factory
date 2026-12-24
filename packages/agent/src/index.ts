@@ -8,3 +8,4 @@ export { Policy, defaultRules, hardFloor, describeAction, inWorkspace, redact, t
 export { webToolDefs, webToolServer, WEB_PROMPT, type HostToolCall } from "./webTools";
 export { loadSkills, parseFrontmatter, type SkillMeta, type SkillSet } from "./skills";
 export { connectorServer, suggestConnectorDef, connectorsPrompt, type ConnectorToolDef, type ConnectorServerDef, type ConnectorCall, type SuggestableConnector } from "./connectorTools";
+export { scheduleToolDef, SCHEDULE_TOOL, UNATTENDED_PROMPT, SCHEDULING_PROMPT, timePrompt } from "./schedule";

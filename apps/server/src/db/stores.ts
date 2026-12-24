@@ -11,14 +11,15 @@ type Row = Record<string, string | number | null>;
 const toSession = (r: Row): SessionRecord => ({
   id: r.id as string, userId: r.user_id as string, title: (r.title as string | null) ?? null, status: r.status as SessionStatus,
   sdkSessionId: (r.sdk_session_id as string | null) ?? null, createdAt: r.created_at as string, updatedAt: r.updated_at as string,
+  ...(r.schedule_id ? { scheduleId: r.schedule_id as string } : {}),
 });
 
 export class SqliteSessionStore implements SessionStore {
   constructor(private readonly db: Db, private readonly now: () => Date = () => new Date()) {}
 
   async insert(s: SessionRecord) {
-    this.db.prepare("INSERT INTO sessions (id, user_id, title, status, sdk_session_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(s.id, s.userId, s.title, s.status, s.sdkSessionId, s.createdAt, s.updatedAt);
+    this.db.prepare("INSERT INTO sessions (id, user_id, title, status, sdk_session_id, created_at, updated_at, schedule_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(s.id, s.userId, s.title, s.status, s.sdkSessionId, s.createdAt, s.updatedAt, s.scheduleId ?? null);
   }
   async get(id: string) {
     const r = this.db.prepare("SELECT * FROM sessions WHERE id = ?").get(id) as Row | undefined;

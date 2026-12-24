@@ -258,3 +258,59 @@ test("subagents: three researchers at once, then a reviewer, folded into cards",
   // The page the researchers read is listed as a source of the answer.
   await expect(page.getByRole("region", { name: "Sources" })).toContainText("acme.demo.test");
 });
+
+test("scheduled tasks: create one in the form, run it now, see the run", async ({ page, isMobile }, info) => {
+  const name = `Support digest ${info.project.name}`;
+  await page.goto("/schedules");
+  await expect(page.getByRole("heading", { name: "Scheduled tasks" })).toBeVisible();
+  await page.getByRole("button", { name: "New scheduled task" }).click();
+  const form = page.getByTestId("schedule-form");
+  await form.getByLabel("Name").fill(name);
+  await form.getByLabel("What to do").fill("Summarise the past week's support tickets from the shared support folder and save it as outputs/support-summary.md.");
+  await form.getByLabel("Repeat").selectOption("weekly");
+  await form.getByLabel("Time", { exact: true }).fill("08:40");
+  await form.getByRole("button", { name: "Fri" }).click(); // Monday is on already
+  await expect(form.getByTestId("schedule-preview")).toContainText(/Every Monday and Friday at 8:40 AM \(.+\)/);
+  await snap(page, "13-schedule-form");
+  await form.getByRole("button", { name: "Create scheduled task" }).click();
+
+  const row = page.getByTestId("schedule-row").filter({ hasText: name });
+  await expect(row).toContainText(/Every Monday and Friday at 8:40 AM/);
+  await expect(row.getByTestId("schedule-next")).toContainText(/Next run: (Mon|Fri), /);
+
+  // Pause and resume.
+  const toggle = row.getByRole("switch");
+  await toggle.click();
+  await expect(row.getByTestId("schedule-next")).toHaveText("Paused");
+  await toggle.click();
+  await expect(row.getByTestId("schedule-next")).toContainText("Next run:");
+
+  // Run now: a new task that ran without anyone, marked as such.
+  await row.getByRole("button", { name: "Run now" }).click();
+  await expect(page).toHaveURL(/\/s\/s_/);
+  await expect(page.getByTestId("scheduled-banner")).toContainText("A schedule started this task");
+  await expect(page.getByText("37 support tickets this week")).toBeVisible();
+  await expect(page.getByRole("heading", { name: new RegExp(name) })).toBeVisible();
+
+  await page.goto("/schedules");
+  await expect(row.getByTestId("schedule-runs")).toContainText("Done");
+  if (!isMobile) await snap(page, "14-schedules-list");
+});
+
+test("scheduled tasks: the agent schedules one from a chat, after you allow it", async ({ page }, info) => {
+  await page.goto("/");
+  await page.getByLabel("Message").fill("Every Monday at 9am, send me a summary of the week's support tickets");
+  await page.keyboard.press("Enter");
+  const approval = page.getByTestId("approval-card");
+  await expect(approval).toContainText('Create scheduled task "Weekly support summary"');
+  await expect(approval).toContainText(/Every Monday at 9:00 AM \(.+\)/);
+  await expect(approval).toContainText("Summarise the past week's support tickets");
+  await snap(page, "15-schedule-approval");
+  await approval.getByRole("button", { name: "Allow" }).click();
+  await expect(page.getByText(/Weekly support summary runs every Monday at 9:00 AM/)).toBeVisible();
+
+  await page.goto("/schedules");
+  const rows = page.getByTestId("schedule-row").filter({ hasText: "Weekly support summary" });
+  await expect(rows.first()).toContainText(/Every Monday at 9:00 AM/);
+  expect(await rows.count()).toBe(info.project.name === "desktop" ? 1 : 2); // the projects share one server
+});

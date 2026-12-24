@@ -33,6 +33,8 @@ export function toolLabel(name: string, input: unknown): { verb: string; target?
     }
     case "mcp__sf__send_file":
       return { verb: "Sent", target: file(i.path) };
+    case "mcp__sf__schedule_create":
+      return { verb: "Scheduled", target: typeof i.name === "string" ? i.name : undefined };
     case "AskUserQuestion":
       return { verb: "Asked you a question" };
     case "WebSearch":

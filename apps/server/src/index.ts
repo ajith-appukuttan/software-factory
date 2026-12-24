@@ -14,6 +14,9 @@ import { TokenCipher } from "./crypto/tokens";
 import { Connections } from "./connectors/connections";
 import { McpGateway } from "./connectors/gateway";
 import { connectorsFromEnv } from "./connectors/registry";
+import { loadVapidKeys, Notifier, ResendEmail, WebPush } from "./notify";
+import { ScheduleService } from "./scheduler/service";
+import { SqlitePushStore, SqliteScheduleStore } from "./scheduler/store";
 
 const logLevel = process.env.LOG_LEVEL ?? "info";
 const dataDir = path.resolve(process.env.DATA_DIR ?? "./data");
@@ -43,9 +46,10 @@ const connections = new Connections({
 const gateway = new McpGateway({ connections, log: (m) => console.log(m) });
 console.log(`Apps people can connect: ${connections.connectors.map((c) => c.name).join(", ") || "none"}`);
 
+const sessionStore = new SqliteSessionStore(db);
 const sessions = new SessionService({
   files,
-  sessions: new SqliteSessionStore(db),
+  sessions: sessionStore,
   bus,
   sandboxes: stack.manager,
   audit: new SqliteAuditLog(db),
@@ -64,15 +68,34 @@ const sessions = new SessionService({
   log: (m) => console.log(m),
 });
 
+// Scheduled tasks (Stage 15) and the notifications their runs send.
+const pushStore = new SqlitePushStore(db);
+const webPush = new WebPush({ store: pushStore, keys: loadVapidKeys(process.env, dataDir), subject: process.env.VAPID_SUBJECT || "mailto:notifications@localhost" });
+const email = process.env.RESEND_API_KEY && process.env.NOTIFY_EMAIL_FROM && process.env.NOTIFY_EMAIL_TO
+  ? new ResendEmail({ apiKey: process.env.RESEND_API_KEY, from: process.env.NOTIFY_EMAIL_FROM, to: () => process.env.NOTIFY_EMAIL_TO, appUrl })
+  : undefined;
+const notifier = new Notifier({ email, push: webPush, log: (m) => console.log(m) });
+const schedules = process.env.SCHEDULES === "off"
+  ? undefined
+  : new ScheduleService({
+      store: new SqliteScheduleStore(db), sessions, sessionStore, bus, notifier,
+      ...(Number(process.env.SCHEDULE_MIN_INTERVAL_MIN) > 0 ? { minIntervalMin: Number(process.env.SCHEDULE_MIN_INTERVAL_MIN) } : {}),
+      ...(Number(process.env.SCHEDULE_MONTHLY_RUNS) > 0 ? { monthlyCap: Number(process.env.SCHEDULE_MONTHLY_RUNS) } : {}),
+      log: (m) => console.log(m),
+    });
+if (schedules) sessions.setScheduling(schedules);
+
 // Anything left from the previous process: its sandboxes are orphaned and its runs interrupted.
 await stack.manager.removeStale();
 const interrupted = await sessions.recover();
 if (interrupted.length) console.log(`marked ${interrupted.length} session(s) interrupted by the restart`);
 stack.manager.startGc();
+schedules?.start();
 
 const app = await buildApp({ logger: { level: logLevel } }, {
   sessions, bus, files, converter,
   connections: { connections, appUrl, onChange: (userId, id) => gateway.forget(userId, id) },
+  ...(schedules ? { schedules: { schedules, push: { publicKey: webPush.publicKey, store: pushStore }, channels: notifier.channels } } : {}),
 });
 const port = Number(process.env.PORT ?? 8787);
 
@@ -89,6 +112,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     if (closing) process.exit(1);
     closing = true;
     app.log.info(`${sig}: shutting down`);
+    schedules?.stop();
     await app.close();
     await sessions.shutdown();
     await stack.close();

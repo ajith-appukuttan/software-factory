@@ -3,6 +3,7 @@ import type { AgentEvent } from "@sf/shared";
 import type { SkillSet } from "./skills";
 import { buildSystemPrompt } from "./systemPrompt";
 import { TaskTracker } from "./tasks";
+import { SCHEDULING_PROMPT, timePrompt, UNATTENDED_PROMPT } from "./schedule";
 import { AGENT_TOOL, DEFAULT_TOKEN_BUDGET, SubagentSlots, subagentDefinitions, subagentLabel, subagentPrompt } from "./subagents";
 import { newEventContext, toEvents } from "./toEvents";
 
@@ -37,6 +38,12 @@ export interface RunAgentOptions {
   skills?: SkillSet;
   /** True when web tools are among the MCP tools: adds the web rules (sources, untrusted pages) to the prompt. */
   web?: boolean;
+  /** Stage 15: a schedule started this run. Nobody can answer questions, so AskUserQuestion isn't offered. */
+  unattended?: boolean;
+  /** Stage 15: schedule_create is on offer (the runner adds the tool); adds guidance for it. */
+  scheduling?: boolean;
+  /** The person's IANA time zone. */
+  timezone?: string;
   /** The person's apps, for the prompt (connectorsPrompt). Their tools come in through mcpServers. */
   connectorsPrompt?: string;
   /**
@@ -91,8 +98,11 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
         model: opts.model ?? (process.env.MODEL_MAIN || undefined),
         systemPrompt:
           buildSystemPrompt({ workspace: opts.workspaceLabel ?? opts.cwd, skills: skills?.skills.map((s) => s.id), web: opts.web, connectors: opts.connectorsPrompt }) +
-          (sub ? `\n${subagentPrompt({ web: !!opts.web })}` : ""),
-        tools: [...AGENT_TOOLS, ...(skills ? ["Skill"] : []), ...(sub ? [AGENT_TOOL] : [])],
+          (sub ? `\n${subagentPrompt({ web: !!opts.web })}` : "") +
+          timePrompt(opts.timezone) +
+          (opts.scheduling && !opts.unattended ? SCHEDULING_PROMPT : "") +
+          (opts.unattended ? UNATTENDED_PROMPT : ""),
+        tools: [...AGENT_TOOLS.filter((t) => !(opts.unattended && t === "AskUserQuestion")), ...(skills ? ["Skill"] : []), ...(sub ? [AGENT_TOOL] : [])],
         ...(skills && {
           plugins: [{ type: "local" as const, path: skills.root }],
           // Only ours: without a list the SDK also offers its own built-in skills.

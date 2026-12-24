@@ -34,7 +34,14 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           ))}
         </ul>
       </div>
-      <div className="border-t border-rule px-3 py-3">
+      <div className="space-y-0.5 border-t border-rule px-3 py-3">
+        <NavLink
+          to="/schedules"
+          onClick={onNavigate}
+          className={({ isActive }) => `block rounded-md px-2.5 py-2 text-sm ${isActive ? "bg-panel font-medium shadow-[inset_0_0_0_1px_var(--color-rule)]" : "text-ink-soft hover:bg-wash"}`}
+        >
+          Scheduled tasks
+        </NavLink>
         <NavLink
           to="/settings/connections"
           onClick={onNavigate}

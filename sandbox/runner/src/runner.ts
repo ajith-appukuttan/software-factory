@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Writable } from "node:stream";
-import { connectorServer, connectorsPrompt, runAgent, subagentOf, suggestConnectorDef, TaskTracker, webToolDefs, type CanUseTool, type HostToolCall, type RunAgentOptions, type SkillSet } from "@sf/agent";
+import { connectorServer, connectorsPrompt, runAgent, scheduleToolDef, subagentOf, suggestConnectorDef, TaskTracker, webToolDefs, type CanUseTool, type HostToolCall, type RunAgentOptions, type SkillSet } from "@sf/agent";
 import { BrowserController } from "./tools/browser";
 import { browserLaunchOptions, browserToolDef } from "./tools/browser/tool";
 import { HostMsg, encodeLine, readLines, type AgentEvent, type RunConfig, type RunnerMsg } from "@sf/shared";
@@ -90,6 +90,8 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
         ...webToolDefs(c.hostTools ?? [], callHost),
         ...(suggestable.length ? [suggestConnectorDef(suggestable, (input) => callHost("suggest_connector", input))] : []),
         ...(c.browser ? [browserToolDef(getBrowser)] : []),
+        // A scheduled run doesn't make more schedules.
+        ...(c.scheduling && !c.unattended ? [scheduleToolDef((input) => callHost("schedule_create", input))] : []),
       ],
     });
     const apps = Object.fromEntries(
@@ -134,6 +136,9 @@ export async function runRunner(opts: RunnerOptions): Promise<void> {
           web: (config.hostTools ?? []).some((t) => t.startsWith("web_")),
           connectorsPrompt: connectorsPrompt((config.connectors ?? []).map((c) => ({ id: c.server, name: c.name })), config.suggestable ?? []),
           skills: opts.skills,
+          unattended: config.unattended,
+          scheduling: config.scheduling,
+          timezone: config.timezone,
           ...(config.subagents?.enabled === false ? {} : { subagents: { fastModel: config.subagents?.fastModel, tokenBudget: config.subagents?.tokenBudget } }),
           onSession: (id) => {
             if (id !== sdkSession) {

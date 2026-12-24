@@ -16,7 +16,7 @@ import type { SessionRecord, SessionStore } from "./store";
 import { provisionalTitle, type Titler } from "./title";
 import { ReauthNeededError, type Connections } from "../connectors/connections";
 import type { McpGateway } from "../connectors/gateway";
-import type { BrowserFrame, RunConfig, TakeoverInput } from "@sf/shared";
+import { TimeZone, type BrowserFrame, type RunConfig, type TakeoverInput } from "@sf/shared";
 import { EventEmitter } from "node:events";
 
 export type Decision = { allow: true; updatedInput?: Record<string, unknown> } | { allow: false; message: string };
@@ -33,6 +33,8 @@ export interface SessionServiceOptions {
   files?: FileStore;
   /** How long an approval waits before it counts as declined. Default 30 minutes. */
   approvalTimeoutMs?: number;
+  /** The same for runs a schedule started, where nobody is watching. Default 24 hours. */
+  unattendedApprovalTimeoutMs?: number;
   model?: string;
   /**
    * Tools the host runs for the agent (web search and fetch), so the sandbox needs no internet.
@@ -49,6 +51,11 @@ export interface SessionServiceOptions {
   titler?: Titler;
   textBatchMs?: number;
   log?: (m: string) => void;
+}
+
+/** Creates schedules the agent asked for (Stage 15), once the person allowed it. */
+export interface Scheduling {
+  createFromAgent(userId: string, sessionId: string, input: Record<string, unknown>): Promise<{ ok: boolean; content: string }>;
 }
 
 /** Host-run tools: which are on offer, and a handler with fresh limits for each run. */
@@ -80,6 +87,10 @@ interface Live {
   allowed?: string[];
   /** App tools offered in the current run: agent tool name → marked read-only by the app. */
   readOnly?: Map<string, boolean>;
+  /** A schedule started this session: nobody is watching, so no questions and long approval waits. */
+  unattended?: boolean;
+  /** The person's time zone, from their browser (or the schedule). */
+  timezone?: string;
   /** Runs host tools for the current run (its own limits); replaced when a new run starts. */
   hostCall?: (name: string, input: unknown) => Promise<{ ok: boolean; content: string }>;
 }
@@ -108,13 +119,29 @@ export class SessionService {
   private closing = false;
   private readonly log: (m: string) => void;
   private readonly policy: Policy;
+  private scheduling?: Scheduling;
 
   constructor(private readonly o: SessionServiceOptions) {
     this.log = o.log ?? (() => {});
     this.policy = o.policy ?? new Policy();
+    // A run waiting for the person (up to a day, for scheduled runs) keeps its sandbox.
+    o.sandboxes.keepWhile?.((id) => (this.live.get(id)?.pending.size ?? 0) > 0);
+  }
+
+  /** Lets the agent create schedules (set once the schedule service exists: they need each other). */
+  setScheduling(s: Scheduling) {
+    this.scheduling = s;
   }
 
   // ---- metadata -------------------------------------------------------------
+
+  /** A session a schedule starts: it runs unattended. */
+  async createScheduled(userId: string, o: { title: string; scheduleId: string }): Promise<SessionRecord> {
+    const now = new Date().toISOString();
+    const s: SessionRecord = { id: newId("s"), userId, title: o.title, status: "idle", createdAt: now, updatedAt: now, sdkSessionId: null, scheduleId: o.scheduleId };
+    await this.o.sessions.insert(s);
+    return s;
+  }
 
   async create(userId: string, title?: string): Promise<SessionRecord> {
     const now = new Date().toISOString();
@@ -138,7 +165,7 @@ export class SessionService {
     const s = await this.require(userId, id);
     const pending = [...(this.live.get(id)?.pending.entries() ?? [])];
     return {
-      id: s.id, title: s.title, status: s.status, createdAt: s.createdAt, updatedAt: s.updatedAt,
+      id: s.id, title: s.title, status: s.status, createdAt: s.createdAt, updatedAt: s.updatedAt, ...(s.scheduleId ? { scheduleId: s.scheduleId } : {}),
       lastSeq: await this.o.bus.lastSeq(id),
       pendingQuestions: pending.filter(([, p]) => p.kind === "question").map(([k]) => k),
       pendingApprovals: pending.filter(([, p]) => p.kind === "approval").map(([k]) => k),
@@ -252,6 +279,8 @@ export class SessionService {
       if (!s.title) await this.nameFromFirstMessage(id, req.text);
       const live = await this.ensureLive(id);
       this.o.sandboxes.touch(id);
+      live.unattended = !!s.scheduleId;
+      if (req.tz && TimeZone.safeParse(req.tz).success) live.timezone = req.tz;
       // Tell the agent which files came with this message.
       const prompt = attached.length
         ? `${req.text}\n\n[Attached: ${attached.map((r) => `uploads/${r.name} (${describeType(r.mime)}, ${formatBytes(r.size)})`).join("; ")}]`
@@ -443,7 +472,14 @@ export class SessionService {
 
   /** What a new run may use: host tools, the person's connected apps (with their tools), apps it may suggest. */
   private async runConfig(userId: string, live: Live): Promise<RunConfig> {
-    const config: RunConfig = { model: this.o.model, ...(this.o.hostTools ? { hostTools: [...this.o.hostTools.available()] } : {}), ...(this.o.browser ? { browser: true } : {}), ...(this.o.subagents ? { subagents: this.o.subagents } : {}) };
+    const config: RunConfig = {
+      model: this.o.model,
+      ...(this.o.hostTools ? { hostTools: [...this.o.hostTools.available()] } : {}),
+      ...(this.o.browser ? { browser: true } : {}),
+      ...(this.o.subagents ? { subagents: this.o.subagents } : {}),
+      ...(live.unattended ? { unattended: true } : this.scheduling ? { scheduling: true } : {}),
+      ...(live.timezone ? { timezone: live.timezone } : {}),
+    };
     live.readOnly = new Map();
     const c = this.o.connectors;
     if (!c) return config;
@@ -476,6 +512,8 @@ export class SessionService {
     let r: { ok: boolean; content: string };
     if (name === "mcp" || name === "suggest_connector") {
       r = await this.runConnectorTool(id, live, name, input);
+    } else if (name === "schedule_create") {
+      r = await this.createSchedule(id, live, input);
     } else if (!this.o.hostTools?.available().includes(name) || !live.hostCall) r = { ok: false, content: `${name} isn't available.` };
     else {
       try {
@@ -485,6 +523,15 @@ export class SessionService {
       }
     }
     if (this.live.get(id) === live) live.sandbox.conn.send({ t: "host_tool_result", reqId, ok: r.ok, content: r.content });
+  }
+
+  /** schedule_create, only as the person allowed it (the same exact input, once), and never from a scheduled run. */
+  private async createSchedule(id: string, live: Live, input: Record<string, unknown>): Promise<{ ok: boolean; content: string }> {
+    if (!this.scheduling || live.unattended || !live.userId) return { ok: false, content: "Scheduling isn't available here." };
+    const i = live.allowed?.indexOf(callKey("mcp__sf__schedule_create", input)) ?? -1;
+    if (i < 0) return { ok: false, content: "The person hasn't allowed this schedule." };
+    live.allowed!.splice(i, 1);
+    return this.scheduling.createFromAgent(live.userId, id, input);
   }
 
   private async ensureLive(id: string): Promise<Live> {
@@ -574,12 +621,17 @@ export class SessionService {
   private async decide(id: string, live: Live, reqId: string, tool: string, input: Record<string, unknown>, agent?: string) {
     let d: Decision;
     try {
-      d = tool === "AskUserQuestion" ? await this.askUser(id, live, reqId, input) : await this.applyPolicy(id, live, reqId, tool, input, agent);
+      d =
+        tool === "AskUserQuestion"
+          ? live.unattended
+            ? { allow: false, message: "Nobody is watching this scheduled run, so there's no one to ask. Take the most reasonable reading, say which in your summary, and continue." }
+            : await this.askUser(id, live, reqId, input)
+          : await this.applyPolicy(id, live, reqId, tool, input, agent);
     } catch (err) {
       d = { allow: false, message: `Permission check failed: ${err instanceof Error ? err.message : err}` };
     }
     // App calls are checked again when they reach the host: remember exactly what was allowed.
-    if (d.allow && /^mcp__(?!sf__)/.test(tool)) (live.allowed ??= []).push(callKey(tool, d.updatedInput ?? input));
+    if (d.allow && (/^mcp__(?!sf__)/.test(tool) || tool === "mcp__sf__schedule_create")) (live.allowed ??= []).push(callKey(tool, d.updatedInput ?? input));
     if (live.sandbox.conn.isClosed) return;
     try {
       live.sandbox.conn.send(
@@ -614,7 +666,7 @@ export class SessionService {
         if (live.pending.delete(approvalId)) {
           resolve({ d: { allow: false, message: "Declined: no one approved this in time. Don't retry it; tell the person what you wanted to do." }, by: "timeout" });
         }
-      }, this.o.approvalTimeoutMs ?? 30 * 60_000);
+      }, live.unattended ? (this.o.unattendedApprovalTimeoutMs ?? 24 * 3600_000) : (this.o.approvalTimeoutMs ?? 30 * 60_000));
       timer.unref?.();
     });
     await this.o.bus.publish(id, { type: "approval_request", id: approvalId, action: r.action, target: r.target, detail: r.detail, ...(agent ? { by: agent } : {}) });

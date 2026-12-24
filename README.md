@@ -25,7 +25,8 @@ in a sandbox, asks before risky steps, and hands back finished files.
 | 12 MCP connectors | ✅ Gmail, Drive, Calendar, Slack and Notion through their official MCP servers; sign-ins encrypted and kept on the server; reads run, writes ask |
 | 13 Browser tool | ✅ A real headless browser for sites with no API; buying, sending and deleting ask with a picture of the page; passwords, cards and CAPTCHAs go to you in a live take-over |
 | 14 Subagents | ✅ Researchers, workers and a reviewer the agent starts with the Agent tool; up to 5 at once, each with a token budget; folded cards in the chat |
-| 15 Scheduled tasks | Next |
+| 15 Scheduled tasks | ✅ Tasks that run later or on a repeating schedule, in your time zone, unattended; they wait for your OK on anything irreversible and notify you by browser push or email |
+| 16 Auth, multi-user and deployment | Next |
 
 ## Layout
 
@@ -66,7 +67,9 @@ search and a page read from a local demo site, answered with sources. Ask "Where
 the agent asks you to connect a fake notes app (a real OAuth sign-in with a consent page), then reads it. Ask to
 "Reorder printer paper from the supplier portal" for a fourth: the browser. It hands you the browser to sign in
 (type anything), then asks before placing the order, with a picture of the page. Ask to "Research our three
-competitors' prices" for a fifth: three researchers at once, then a reviewer. Use `pnpm --filter @sf/server dev` with a real key instead.
+competitors' prices" for a fifth: three researchers at once, then a reviewer. Ask "Every Monday at 9am, send me
+a summary of the week's support tickets" for a sixth: the agent schedules it after you allow it, and **Run now** on
+the Schedules page runs it unattended. Use `pnpm --filter @sf/server dev` with a real key instead.
 
 Browser tests: `pnpm --filter @sf/web e2e` (set `PW_CHANNEL=chrome` to use your installed Chrome, and
 `SF_SCREENSHOTS=./shots` to save screenshots).
@@ -95,6 +98,10 @@ pnpm --filter @sf/server smoke "Create outputs/hello.txt"      # in another term
 | `DELETE` | `/connections/:id` | Disconnect (revokes the token where the app supports it) |
 | `GET` | `/sessions/:id/browser/frame` | The browser's latest picture (204 if none); also sent live on the stream as `{ frame }` |
 | `POST` | `/sessions/:id/browser/input` · `/sessions/:id/browser/done` | During a hand-off: a click, keys, text or scroll for the page · give the browser back |
+| `GET` `POST` | `/schedules` | Scheduled tasks (with next and recent runs) · create one |
+| `GET` `PATCH` `DELETE` | `/schedules/:id` | One scheduled task · change, pause or resume it · delete it |
+| `POST` | `/schedules/:id/run` | Run it once now (its regular schedule stays) |
+| `GET` · `POST` `DELETE` | `/notifications/push-key` · `/notifications/push-subscriptions` | The key browsers subscribe with · turn push on or off for a browser |
 | `WS` | `/sessions/:id/stream?after=N` | Events after N, then live; reconnect with the last number you saw |
 
 Everything is kept under `DATA_DIR` (default `./data`): the database `app.db` (tasks, their event history,
